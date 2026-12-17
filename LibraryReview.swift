@@ -1,0 +1,236 @@
+import SwiftUI
+import Darwin
+
+struct LibraryArea: Identifiable, Sendable {
+    let title: String
+    let url: URL
+    var files = 0
+    var bytes: Int64 = 0
+    var id: URL { url }
+}
+
+struct LibrarySummary: Sendable {
+    var areas: [LibraryArea] = []
+    var skipped = 0
+    var total: Int64 { areas.reduce(0) { $0 + $1.bytes } }
+}
+
+// Stat only. Never inspect a database, open a message or read file contents.
+private func localMetadata(_ url: URL) -> stat? {
+    var s = stat()
+    guard fstatat(AT_FDCWD, url.path, &s, AT_SYMLINK_NOFOLLOW_ANY) == 0,
+          s.st_flags & UInt32(SF_DATALESS) == 0,
+          s.st_mode & S_IFMT == S_IFREG || s.st_mode & S_IFMT == S_IFDIR else { return nil }
+    return s
+}
+
+func reviewLibrary(kind: String, home: URL) throws -> LibrarySummary {
+    try Task.checkCancellation()
+    var result = LibrarySummary()
+    func directory(_ path: String) -> URL { home.appendingPathComponent(path, isDirectory: true) }
+    func accessible(_ url: URL) -> Bool {
+        var fs = statfs()
+        guard let s = localMetadata(url), s.st_mode & S_IFMT == S_IFDIR,
+              statfs(url.path, &fs) == 0, fs.f_flags & UInt32(MNT_LOCAL) != 0 else {
+            if errno != ENOENT { result.skipped += 1 }
+            return false
+        }
+        return true
+    }
+    func folders(_ path: String) throws -> [URL] {
+        let root = directory(path)
+        guard accessible(root) else { return [] }
+        let fd = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard fd >= 0 else { result.skipped += 1; return [] }
+        guard let dir = fdopendir(fd) else { close(fd); result.skipped += 1; return [] }
+        defer { closedir(dir) }
+        var values: [URL] = []
+        while let p = readdir(dir) {
+            try Task.checkCancellation()
+            let name = withUnsafeBytes(of: p.pointee.d_name) {
+                String(validating: $0.prefix(Int(p.pointee.d_namlen)), as: UTF8.self)
+            }
+            guard let name, !name.hasPrefix(".") else { continue }
+            let child = root.appendingPathComponent(name, isDirectory: true)
+            if let info = localMetadata(child), info.st_mode & S_IFMT == S_IFDIR { values.append(child) }
+        }
+        return values
+    }
+    func collect(_ title: String, _ url: URL, attachments: Bool = false) throws {
+        try Task.checkCancellation()
+        guard accessible(url) else { return }
+        var area = LibraryArea(title: title, url: url)
+        do {
+            let scanned = try measure(url, include: { child in
+                guard localMetadata(child) != nil else { return false }
+                if attachments {
+                    if child.hasDirectoryPath { return !["Messages","MailData"].contains(child.lastPathComponent) }
+                    return child.pathComponents.dropLast().contains("Attachments")
+                }
+                return true
+            }, visitFile: { _, info in
+                area.bytes += max(0, Int64(info.st_blocks)) * 512
+                area.files += 1
+            })
+            result.skipped += scanned.unreadable
+            if !attachments || area.files > 0 { result.areas.append(area) }
+        } catch is CancellationError { throw CancellationError() }
+        catch { result.skipped += 1 }
+    }
+    switch kind {
+    case "browser":
+        let browsers = [
+            ("Safari", "com.apple.Safari"), ("Chrome","Google/Chrome"),
+            ("Edge","Microsoft Edge"), ("Firefox","Firefox"), ("Brave","BraveSoftware/Brave-Browser"),
+            ("Arc","company.thebrowser.Browser"), ("Chromium","Chromium")
+        ]
+        for (name, path) in browsers {
+            try collect(name+" cache", directory("Library/Caches/"+path))
+        }
+        try collect("Safari website data", directory("Library/Containers/com.apple.Safari/Data/Library/WebKit"))
+        try collect("Safari cache", directory("Library/Containers/com.apple.Safari/Data/Library/Caches/com.apple.Safari"))
+        // Count only named metadata stores. Never show profile names or read records.
+        func privacy(_ title: String, _ folder: URL, _ files: [String]) {
+            guard accessible(folder) else { return }
+            var area = LibraryArea(title: title+" privacy stores", url: folder)
+            for name in files {
+                let url = folder.appendingPathComponent(name, isDirectory: false)
+                if let info = localMetadata(url), info.st_mode & S_IFMT == S_IFREG {
+                    area.bytes += max(0, Int64(info.st_blocks)) * 512
+                    area.files += 1
+                }
+            }
+            if area.files > 0 { result.areas.append(area) }
+        }
+        privacy("Safari", directory("Library/Safari"), ["History.db","History.db-wal","LastSession.plist"])
+        for (name, path) in browsers where name != "Safari" {
+            let profiles = name == "Firefox" ? "Firefox/Profiles" : path
+            for profile in try folders("Library/Application Support/"+profiles) {
+                guard name == "Firefox" || profile.lastPathComponent == "Default" || profile.lastPathComponent.hasPrefix("Profile ") else { continue }
+                privacy(name, profile, name == "Firefox" ? ["cookies.sqlite","places.sqlite"] : ["History","Cookies","Network/Cookies","Web Data"])
+            }
+        }
+    case "mail":
+        try collect("Mail downloads", directory("Library/Containers/com.apple.mail/Data/Library/Mail Downloads"))
+        try collect("Legacy downloads", directory("Library/Mail Downloads"))
+        for version in try folders("Library/Mail") where version.lastPathComponent.hasPrefix("V") {
+            try collect("Mail attachments · "+version.lastPathComponent, version, attachments: true)
+        }
+    case "models":
+        for (name, path) in [
+            ("Ollama", ".ollama/models"), ("LM Studio", ".lmstudio/models"),
+            ("LM Studio legacy", ".cache/lm-studio/models"), ("Hugging Face", ".cache/huggingface/hub"),
+            ("PyTorch", ".cache/torch/hub"), ("GPT4All", "Library/Application Support/nomic.ai/GPT4All"),
+            ("Whisper", ".cache/whisper"), ("Jan", "Library/Application Support/Jan/data/models")
+        ] { try collect(name, directory(path)) }
+    case "cloud":
+        try collect("iCloud Drive", directory("Library/Mobile Documents/com~apple~CloudDocs"))
+        for provider in try folders("Library/CloudStorage") {
+            let name = provider.lastPathComponent.prefix { $0 != "-" && $0 != "@" }
+            try collect(name.isEmpty ? "Cloud provider" : String(name), provider)
+        }
+    default: throw CocoaError(.fileReadUnsupportedScheme)
+    }
+    result.areas.sort { $0.bytes == $1.bytes ? $0.url.path < $1.url.path : $0.bytes > $1.bytes }
+    return result
+}
+
+@MainActor private final class LibraryState: ObservableObject {
+    @Published var task: Task<LibrarySummary, Error>?
+    @Published var summary: LibrarySummary?
+    @Published var issue: String?
+    func scan(_ kind: String) {
+        guard task == nil else { return }
+        summary = nil
+        issue = nil
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let work = Task.detached(priority: .userInitiated) { try reviewLibrary(kind: kind, home: home) }
+        task = work
+        Task {
+            defer { task = nil }
+            do { summary = try await work.value }
+            catch is CancellationError { issue = "Scan stopped" }
+            catch { issue = "Unable to inspect this location." }
+        }
+    }
+}
+
+struct LibraryReviewPane: View {
+    let kind: String
+    var body: some View { LibraryContent(kind: kind).id(kind) }
+}
+
+private struct LibraryContent: View {
+    let kind: String
+    @StateObject private var model = LibraryState()
+    private var style: (String, String, String, Color) {
+        switch kind {
+        case "browser": return ("Browser data", "safari.fill", "Compare browser caches and selected history and cookie stores. Manage browsing data inside each browser.", .blue)
+        case "mail": return ("Mail attachments", "envelope.fill", "Measure Apple Mail downloads and local attachment folders. Manage attachments in Mail.", .indigo)
+        case "models": return ("Local AI models", "cpu.fill", "Find model weights in common local stores. Use each model manager to remove unused downloads.", .purple)
+        default: return ("Cloud storage", "icloud.fill", "Compare local storage in iCloud Drive and CloudStorage folders. Online-only placeholders are skipped.", .teal)
+        }
+    }
+    private func areaRow(_ area: LibraryArea, total: Int64) -> some View {
+        HStack(spacing: 14) {
+            Image(systemName: "folder.fill").foregroundStyle(style.3).font(.title2)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(area.title).font(.headline).lineLimit(1)
+                    Spacer()
+                    Text(area.bytes.formatted(.byteCount(style: .file))).monospacedDigit()
+                }
+                ProgressView(value: Double(area.bytes), total: Double(max(1,total))).tint(style.3)
+                Text("\(area.files.formatted()) files").font(.caption).foregroundStyle(.secondary)
+            }
+            Button {
+                guard localMetadata(area.url) != nil else { return }
+                NSWorkspace.shared.activateFileViewerSelecting([area.url])
+            } label: { Image(systemName: "magnifyingglass") }
+            .help("Reveal folder in Finder").accessibilityLabel("Reveal \(area.title) in Finder")
+        }.padding(.vertical, 7)
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            HStack(spacing: 14) {
+                Image(systemName: style.1).font(.system(size: 30)).foregroundStyle(style.3)
+                    .frame(width: 56, height: 56).background(style.3.opacity(0.13), in: RoundedRectangle(cornerRadius: 16))
+                Text(style.0).font(.largeTitle.bold())
+                Spacer()
+                if let task = model.task {
+                    Button("Stop") { task.cancel() }
+                } else {
+                    Button(model.summary == nil ? "Scan" : "Rescan") { model.scan(kind) }
+                        .buttonStyle(.borderedProminent).controlSize(.large).tint(style.3)
+                }
+            }
+            Text(style.2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Divider()
+            if let report = model.summary {
+                HStack {
+                    Text(report.total.formatted(.byteCount(style: .file))).font(.title.bold())
+                    Text("allocated locally").foregroundStyle(.secondary)
+                    Spacer()
+                    if report.skipped > 0 { Text("\(report.skipped) unavailable").foregroundStyle(.secondary) }
+                }
+                if report.areas.isEmpty {
+                    Spacer()
+                    Text("No accessible stores found in the default locations.").frame(maxWidth: .infinity)
+                    Spacer()
+                } else {
+                    List(report.areas) { area in areaRow(area, total: report.total) }.listStyle(.plain)
+                }
+            } else {
+                Spacer()
+                VStack(spacing: 12) {
+                    if model.task != nil { ProgressView() }
+                    else { Image(systemName: "folder.badge.questionmark").font(.largeTitle).foregroundStyle(style.3) }
+                    Text(model.issue ?? (model.task == nil ? "Scan default locations" : "Measuring local files…")).font(.headline)
+                }.frame(maxWidth: .infinity)
+                Spacer()
+            }
+            Label("Metadata only. No file contents are opened or changed.", systemImage: "lock.shield")
+                .font(.callout).foregroundStyle(.secondary)
+        }.padding(24).onDisappear { model.task?.cancel() }
+    }
+}
