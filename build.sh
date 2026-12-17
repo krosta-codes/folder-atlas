@@ -27,10 +27,10 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>local.folderatlas</string>
 <key>CFBundleName</key><string>Folder Atlas</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.3</string>
-<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>0.4</string>
+<key>CFBundleVersion</key><string>4</string>
 </dict></plist>
 PLIST
-swiftc -O Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift ReviewPane.swift StorageMap.swift App.swift -o "$app/Contents/MacOS/FolderAtlas"
+swiftc -O Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift ReviewPane.swift StorageMap.swift AtlasStyle.swift App.swift -o "$app/Contents/MacOS/FolderAtlas"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

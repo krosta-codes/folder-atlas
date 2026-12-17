@@ -4,8 +4,9 @@ import AppKit
 @main struct FolderAtlas: App {
     var body: some Scene {
         Window("Folder Atlas", id: "main") {
-            Explorer().frame(minWidth: 760, minHeight: 550)
-        }.defaultSize(width: 920, height: 660)
+            Explorer().frame(minWidth: 854, minHeight: 590)
+        }.defaultSize(width: 1020, height: 694)
+        .windowStyle(.hiddenTitleBar)
     }
 }
 
@@ -20,14 +21,20 @@ import AppKit
     @Published var allocated = false
     @Published var query = ""
     @Published var stale = false
+    var cleanup = ReviewState()
+    var duplicates = ReviewState()
     var diskRows: [Entry] = []
     func scan(_ path: [URL]) {
         guard let root = path.last else { return }
         job?.cancel()
+        cleanup.job?.cancel()
+        duplicates.job?.cancel()
+        cleanup = ReviewState()
+        duplicates = ReviewState()
         let id = UUID()
         generation = id
         query = ""
-        if trail != path { pane = .overview }
+        if trail != path && !trail.isEmpty { pane = .overview }
         stale = false
         diskRows = []
         trail = path
@@ -60,7 +67,11 @@ import AppKit
         picker.canChooseDirectories = true
         picker.allowsMultipleSelection = false
         picker.prompt = "Measure"
-        if picker.runModal() == .OK, let url = picker.url { scan([url]) }
+        if picker.runModal() == .OK, let url = picker.url {
+            let selected = pane
+            scan([url])
+            pane = selected
+        }
     }
 
 }
@@ -79,49 +90,52 @@ struct Explorer: View {
     func size(_ n: Int64) -> String {
         n.formatted(.byteCount(style: .file))
     }
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     var body: some View {
-        VStack(spacing: 0) {
-            if let report = model.result, let root = model.trail.last {
-                dashboard(report, root)
-            } else {
-                VStack(spacing: 18) {
-                    if let job = model.job {
-                        ProgressView()
-                        Text(model.trail.last?.lastPathComponent ?? "").font(.title2.bold())
-                        Text("Measuring files and folders…").foregroundStyle(.secondary)
-                        Button("Stop") { job.cancel() }.keyboardShortcut(.cancelAction)
-                    } else {
-                        Image(systemName: "folder.fill.badge.plus")
-                            .font(.system(size: 56)).foregroundStyle(.teal)
-                        Text(model.error ?? "Where is the space going?").font(.title.bold())
-                        Text("Explore folder sizes and find your largest files. Scans stay on this Mac.")
-                            .foregroundStyle(.secondary)
-                        Button("Choose Folder…", action: model.choose).buttonStyle(.borderedProminent).controlSize(.large)
-                        if model.error == nil {
-                            Divider().frame(width: 350).padding(.vertical, 8)
-                            Text("Review a common cleanup location").font(.headline)
-                            HStack {
-                                Button("Caches") { model.inspect("Library/Caches") }
-                                Button("Logs") { model.inspect("Library/Logs") }
-                                Button("Downloads") { model.inspect("Downloads") }
-                            }
-                        }
+        let motion: Animation? = reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .easeInOut(duration: 0.32)
+        HStack(spacing: 0) {
+            AtlasRail(model: model)
+            VStack(spacing: 0) {
+                HStack(spacing: 14) {
+                    if !model.trail.isEmpty {
+                        Button { model.scan(Array(model.trail.dropLast())) } label: {
+                            Image(systemName: "chevron.left").frame(width: 20)
+                        }.disabled(model.trail.count < 2).keyboardShortcut("[").help("Back").accessibilityLabel("Back")
                     }
-                }.padding(36)
+                    Text(model.pane.rawValue).font(.system(size: 18, weight: .semibold, design: .rounded))
+                    Spacer()
+                    if !model.trail.isEmpty {
+                        Button { model.scan(model.trail) } label: { Label("Rescan", systemImage: "arrow.clockwise") }
+                            .disabled(model.job != nil).keyboardShortcut("r")
+                    }
+                    if !model.trail.isEmpty {
+                        Button(action: model.choose) { Label("Choose Folder…", systemImage: "folder.badge.plus") }
+                            .keyboardShortcut("o")
+                    }
+                }.controlSize(.large).padding(.horizontal, 26).frame(height: 66)
+                ZStack {
+                    Group {
+                        if let report = model.result, let root = model.trail.last {
+                            dashboard(report, root)
+                        } else if let job = model.job {
+                            VStack(spacing: 18) {
+                                ProgressView().controlSize(.large)
+                                Text(model.trail.last?.lastPathComponent ?? "").font(.title2.bold())
+                                Text("Measuring files and folders…").foregroundStyle(.secondary)
+                                Button("Stop") { job.cancel() }.keyboardShortcut(.cancelAction)
+                            }
+                        } else {
+                            AtlasIntro(pane: model.pane, message: model.error, label: "Choose Folder", action: model.choose)
+                                .padding(.bottom, 42).keyboardShortcut("o")
+                        }
+                    }.id(model.pane)
+                        .transition(motion == nil ? .identity : .opacity.combined(with: .offset(y: 9)))
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        .toolbar {
-            Button { model.scan(Array(model.trail.dropLast())) } label: { Label("Back", systemImage: "chevron.left") }
-                .disabled(model.trail.count < 2).keyboardShortcut("[")
-            Button { model.scan(model.trail) } label: { Label("Rescan", systemImage: "arrow.clockwise") }
-                .disabled(model.trail.isEmpty || model.job != nil).keyboardShortcut("r")
-            Menu {
-                Button("Caches") { model.inspect("Library/Caches") }
-                Button("Logs") { model.inspect("Library/Logs") }
-                Button("Downloads") { model.inspect("Downloads") }
-            } label: { Label("Locations", systemImage: "folder.badge.gearshape") }
-            Button("Choose Folder…", action: model.choose).keyboardShortcut("o")
         }
+        .background { AtlasBackdrop(pane: model.pane).id(model.pane).transition(.opacity) }
+        .animation(motion, value: model.pane)
+        .preferredColorScheme(.dark)
         .onChange(of: model.pane) { _, _ in
             if model.stale { model.scan(model.trail) }
         }
@@ -137,7 +151,8 @@ struct Explorer: View {
         let source = model.largest ? report.largest : rows
         let total = disk ? report.allocated : report.total
         let visible = source.indices.filter { model.query.isEmpty || source[$0].url.lastPathComponent.localizedStandardContains(model.query) }
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 15) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(root.lastPathComponent).font(.title.bold()).lineLimit(1)
@@ -153,10 +168,15 @@ struct Explorer: View {
             if model.pane == .overview && total > 0 {
                 StorageMap(rows: rows, allocated: disk, open: open).frame(height: 60)
             }
+        }.padding(18).atlasPanel()
+        if model.pane == .duplicates || model.pane == .cleanup {
+            ReviewPane(root: root, duplicates: model.pane == .duplicates, state: model.pane == .duplicates ? model.duplicates : model.cleanup) {
+                model.stale = true
+            }
+        } else {
+        VStack(spacing: 0) {
             HStack {
-                Picker("View", selection: $model.pane) {
-                    ForEach(Pane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 398)
+                Text(model.largest ? "Top 100 by size" : "Folder contents").font(.headline)
                 Spacer()
                 if model.pane == .overview {
                     Picker("Size", selection: $model.allocated) {
@@ -168,20 +188,15 @@ struct Explorer: View {
                     TextField("Filter names", text: $model.query).textFieldStyle(.roundedBorder).frame(width: 160)
                 }
             }
-        }.padding(22)
-        Divider()
-        if model.pane == .duplicates || model.pane == .cleanup {
-            ReviewPane(root: root, duplicates: model.pane == .duplicates) {
-                model.stale = true
-            }.id(model.pane)
-        } else {
+            .padding(14)
+            Divider()
         List(visible, id: \.self) { i in
             let row = source[i]
             HStack(spacing: 12) {
                 Button { open(row) } label: {
                     HStack(spacing: 12) {
                         Image(systemName: row.folder ? "folder.fill" : "doc.fill")
-                            .foregroundStyle(model.largest ? Color.teal : atlasColor(i)).frame(width: 22)
+                            .foregroundStyle(model.largest ? model.pane.light : atlasColor(i)).frame(width: 22)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(row.url.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                             if model.largest {
@@ -199,14 +214,18 @@ struct Explorer: View {
                         .buttonStyle(.borderless).help("Reveal in Finder")
                 } else { Spacer().frame(width: 12) }
             }.padding(.vertical, 7)
-        }.overlay {
-            if visible.isEmpty { Text(model.query.isEmpty ? "No entries to show" : "No matching names").foregroundStyle(.secondary) }
+        }.scrollContentBackground(.hidden).overlay {
+            if visible.isEmpty {
+                Label(model.query.isEmpty ? "No entries to show" : "No matching names", systemImage: "magnifyingglass").foregroundStyle(.secondary)
+            }
         }
         Divider()
         VStack(alignment: .leading, spacing: 3) {
             Text("\(visible.count) shown\(model.largest ? " of top 100" : "") · Single volume · \(report.skipped) entries skipped · \(report.hardLinks) repeat hard links excluded")
             if disk { Text("Allocated sizes can include shared blocks. Unknown sizes: \(report.unknownAllocated).") }
         }.font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(12)
-    }
+        }.atlasPanel()
+        }
+        }.padding(.horizontal, 24).padding(.bottom, 23)
     }
 }

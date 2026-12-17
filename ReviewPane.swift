@@ -28,13 +28,13 @@ import AppKit
 struct ReviewPane: View {
     let root: URL
     let duplicates: Bool
+    @ObservedObject var state: ReviewState
     let moved: () -> Void
-    @StateObject private var state = ReviewState()
 
     var body: some View {
         VStack(spacing: 0) {
             if let report = state.report {
-                findings(report)
+                VStack(spacing: 0) { findings(report) }.atlasPanel()
             } else {
                 Spacer()
                 if let job = state.job {
@@ -42,15 +42,10 @@ struct ReviewPane: View {
                     Text(duplicates ? "Comparing local files…" : "Checking file ages and locations…")
                     Button("Stop") { job.cancel() }.keyboardShortcut(.cancelAction).padding()
                 } else {
-                    Image(systemName: duplicates ? "doc.on.doc" : "checklist")
-                        .font(.system(size: 40)).foregroundStyle(.teal).padding()
-                    Text(duplicates ? "Find identical files" : "Review older files").font(.title2.bold())
-                    Text(state.message ?? (duplicates
-                        ? "Compare eligible local files by content. Matches are grouped for inspection in Finder."
-                        : "Look for old caches, logs, temporary files and installers. Review each file before moving it to Trash."))
-                        .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 450).padding()
-                    Button(duplicates ? "Compare Files" : "Find Candidates") { state.run(root, duplicates: duplicates) }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
+                    AtlasIntro(pane: duplicates ? .duplicates : .cleanup, message: state.message,
+                               label: duplicates ? "Compare Files" : "Find Candidates") {
+                        state.run(root, duplicates: duplicates)
+                    }
                 }
                 Spacer()
             }
@@ -108,7 +103,7 @@ struct ReviewPane: View {
         List(items) { item in
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.reason).font(.caption.weight(.medium)).foregroundStyle(.teal)
+                    Text(item.reason).font(.caption.weight(.medium)).foregroundStyle(duplicates ? Pane.duplicates.light : Pane.cleanup.light)
                     Text(item.url.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                     Text(item.url.deletingLastPathComponent().path).foregroundStyle(.secondary)
                         .font(.caption).lineLimit(1).truncationMode(.middle)
@@ -123,7 +118,7 @@ struct ReviewPane: View {
                     } else { Text("Protected").help("File status or location prevents moving this item") }
                 }
             }.buttonStyle(.bordered).padding(.vertical, 6)
-        }.overlay {
+        }.scrollContentBackground(.hidden).overlay {
             if items.isEmpty {
                 Text(report.items.isEmpty ? "No matches found among eligible files" : "No visible matches").foregroundStyle(.secondary)
             }

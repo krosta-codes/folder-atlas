@@ -1,0 +1,223 @@
+import SwiftUI
+
+extension Pane {
+    var symbol: String {
+        switch self {
+        case .overview: "chart.pie.fill"
+        case .largest: "chart.bar.fill"
+        case .cleanup: "sparkles"
+        case .duplicates: "square.on.square.fill"
+        }
+    }
+    var light: Color {
+        switch self {
+        case .overview: Color(red: 0.39, green: 0.96, blue: 0.94)
+        case .largest: Color(red: 0.55, green: 0.79, blue: 1)
+        case .cleanup: Color(red: 0.92, green: 0.71, blue: 1)
+        case .duplicates: Color(red: 1, green: 0.73, blue: 0.62)
+        }
+    }
+    var glow: Color {
+        switch self {
+        case .overview: Color(red: 0.02, green: 0.62, blue: 0.71)
+        case .largest: Color(red: 0.24, green: 0.42, blue: 0.98)
+        case .cleanup: Color(red: 0.66, green: 0.24, blue: 0.90)
+        case .duplicates: Color(red: 0.93, green: 0.30, blue: 0.42)
+        }
+    }
+    var deep: Color {
+        switch self {
+        case .overview: Color(red: 0.09, green: 0.26, blue: 0.65)
+        case .largest: Color(red: 0.35, green: 0.14, blue: 0.67)
+        case .cleanup: Color(red: 0.36, green: 0.16, blue: 0.70)
+        case .duplicates: Color(red: 0.55, green: 0.09, blue: 0.45)
+        }
+    }
+    var headline: String {
+        switch self {
+        case .overview: "Explore your storage"
+        case .largest: "Find your largest files"
+        case .cleanup: "Review older files"
+        case .duplicates: "Find identical files"
+        }
+    }
+    var intro: String {
+        switch self {
+        case .overview: "Choose a folder to see what takes up space. Open any part of the map to explore further."
+        case .largest: "See the 100 largest files across a folder and its subfolders, ranked by logical size."
+        case .cleanup: "Check for old caches, logs, temporary files and installers. You decide what goes to Trash."
+        case .duplicates: "Compare local files byte by byte and inspect matching copies in Finder."
+        }
+    }
+}
+
+struct AtlasBackdrop: View {
+    let pane: Pane
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color(red: 0.044, green: 0.061, blue: 0.125)
+                RadialGradient(colors: [pane.glow.opacity(0.58), .clear], center: UnitPoint(x: 0.68, y: 0.04),
+                               startRadius: 0, endRadius: geo.size.width * 0.70)
+                RadialGradient(colors: [pane.deep.opacity(0.66), .clear], center: .bottomTrailing,
+                               startRadius: 0, endRadius: geo.size.width * 0.68)
+                ForEach(0..<6, id: \.self) { i in
+                    Path { p in
+                        let w = geo.size.width, h = geo.size.height, n = CGFloat(i)
+                        p.move(to: CGPoint(x: 0, y: h * 0.50 + n * 24))
+                        p.addCurve(to: CGPoint(x: w, y: h * 0.30 + n * 22),
+                                   control1: CGPoint(x: w * 0.55, y: h * 1.18 + n * 18),
+                                   control2: CGPoint(x: w * 0.75, y: h * 0.52 + n * 35))
+                    }.stroke(pane.light.opacity(0.065), lineWidth: 1)
+                }
+            }
+        }.ignoresSafeArea().allowsHitTesting(false)
+    }
+}
+
+struct AtlasArt: View {
+    let pane: Pane
+    private var folder: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 14).fill(pane.light.gradient)
+                .frame(width: 76, height: 40).offset(x: -48, y: -50)
+            RoundedRectangle(cornerRadius: 19).fill(LinearGradient(colors: [pane.light, pane.glow, pane.deep],
+                startPoint: .topLeading, endPoint: .bottomTrailing)).frame(width: 172, height: 111)
+            ForEach(0..<2, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 12).fill(.linearGradient(colors: [.white, pane.light],
+                    startPoint: .top, endPoint: .bottom)).frame(width: 138, height: 90)
+                    .shadow(color: pane.deep.opacity(0.45), radius: 5, y: 2)
+                    .rotationEffect(.degrees(i == 0 ? -9 : 6)).offset(y: i == 0 ? -12 : -7)
+            }
+            RoundedRectangle(cornerRadius: 19, style: .continuous)
+                .fill(LinearGradient(colors: [pane.light, pane.glow, pane.deep], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(RoundedRectangle(cornerRadius: 19).stroke(.white.opacity(0.45), lineWidth: 1))
+                .frame(width: 182, height: 99)
+                .shadow(color: pane.deep.opacity(0.45), radius: 8, y: -2)
+                .overlay(Image(systemName: pane.symbol).font(.system(size: 41, weight: .semibold)).foregroundStyle(.white)
+                    .shadow(color: pane.deep.opacity(0.65), radius: 6, y: 3))
+                .offset(y: 13)
+        }.rotationEffect(.degrees(-7))
+    }
+    var body: some View {
+        ZStack {
+            Circle().fill(pane.glow.opacity(0.44)).frame(width: 162, height: 162).blur(radius: 28)
+            ForEach(0..<2, id: \.self) { i in
+                Ellipse().stroke(pane.light.opacity(0.28), lineWidth: 1)
+                    .frame(width: CGFloat(286 + i * 44), height: CGFloat(118 + i * 26)).rotationEffect(.degrees(-20))
+            }
+            folder.shadow(color: .black.opacity(0.25), radius: 18, y: 17)
+            Image(systemName: "sparkle").font(.system(size: 26)).offset(x: 115, y: -67)
+            Image(systemName: "sparkle").font(.system(size: 15)).offset(x: -116, y: 39)
+            Circle().fill(pane.light).frame(width: 7, height: 7).offset(x: -119, y: -38)
+            Circle().fill(pane.light).frame(width: 5, height: 5).offset(x: 106, y: 43)
+        }.frame(width: 340, height: 202).accessibilityHidden(true)
+    }
+}
+
+struct AtlasAction: ButtonStyle {
+    let pane: Pane
+    @Environment(\.accessibilityReduceMotion) var reduce
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Color(red: 0.03, green: 0.07, blue: 0.14))
+            .padding(.horizontal, 26).frame(height: 45)
+            .background(pane.light.gradient, in: Capsule())
+            .overlay(Capsule().stroke(.white.opacity(0.44)))
+            .shadow(color: pane.glow.opacity(0.45), radius: 14, y: 5)
+            .scaleEffect(configuration.isPressed && !reduce ? 0.97 : 1)
+            .brightness(configuration.isPressed ? -0.07 : 0)
+    }
+}
+
+struct AtlasIntro: View {
+    let pane: Pane
+    let message: String?
+    let label: String
+    let action: () -> Void
+    var body: some View {
+        VStack(spacing: 0) {
+            AtlasArt(pane: pane)
+            Text(pane.headline).font(.system(size: 32, weight: .bold, design: .rounded)).padding(.top, 12)
+            Text(message ?? pane.intro).font(.system(size: 15)).lineSpacing(4).foregroundStyle(.white.opacity(0.8))
+                .multilineTextAlignment(.center).frame(maxWidth: 392).fixedSize(horizontal: false, vertical: true).padding(.top, 11)
+            Button(action: action) {
+                HStack(spacing: 9) { Text(label); Image(systemName: "arrow.right").font(.callout.bold()) }
+            }.buttonStyle(AtlasAction(pane: pane)).padding(.top, 25)
+        }.padding(.horizontal, 24)
+    }
+}
+
+extension View {
+    func atlasPanel() -> some View {
+        self.background(Color(red: 0.055, green: 0.076, blue: 0.14).opacity(0.78))
+            .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(.white.opacity(0.12)))
+    }
+}
+
+private final class RailHover: ObservableObject { @Published var pane: Pane? }
+
+struct AtlasRail: View {
+    @ObservedObject var model: Model
+    @Namespace private var highlight
+    @StateObject private var hover = RailHover()
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 10) {
+                Image(systemName: "folder.fill").font(.system(size: 22)).foregroundStyle(model.pane.light.gradient)
+                Text("Folder Atlas").font(.system(size: 19, weight: .bold, design: .rounded))
+            }.padding(.horizontal, 12).padding(.bottom, 29)
+            heading("Storage")
+            ForEach(Pane.allCases, id: \.self) { pane in
+                let active = pane == model.pane
+                Button {
+                    if model.pane != pane { model.query = ""; model.pane = pane }
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: pane.symbol).font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(pane.light).frame(width: 21)
+                        Text(pane.rawValue).font(.system(size: 14, weight: active ? .semibold : .regular))
+                        Spacer()
+                    }.padding(.horizontal, 12).frame(height: 43).contentShape(Rectangle())
+                        .background {
+                            if active {
+                                RoundedRectangle(cornerRadius: 13, style: .continuous).fill(pane.glow.opacity(0.27))
+                                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(pane.light.opacity(0.28)))
+                                    .matchedGeometryEffect(id: "tab", in: highlight)
+                            } else if hover.pane == pane {
+                                RoundedRectangle(cornerRadius: 13).fill(.white.opacity(0.08))
+                            }
+                        }
+                }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                    .onHover { inside in
+                        if inside { hover.pane = pane }
+                        else if hover.pane == pane { hover.pane = nil }
+                    }
+            }
+            heading("Quick cleanup").padding(.top, 25)
+            shortcut("Caches", "internaldrive", "Library/Caches")
+            shortcut("Logs", "doc.text", "Library/Logs")
+            shortcut("Downloads", "arrow.down.circle", "Downloads")
+            Spacer(minLength: 18)
+            Divider()
+            Label("On this Mac", systemImage: "lock.shield").font(.callout).foregroundStyle(.secondary)
+                .padding(.leading, 14).padding(.top, 11)
+        }.padding(.horizontal, 14).padding(.top, 26).padding(.bottom, 24)
+            .frame(width: 211).background(.black.opacity(0.32))
+            .overlay(alignment: .trailing) { Divider() }
+    }
+    private func heading(_ title: String) -> some View {
+        Text(title.uppercased()).font(.system(size: 10, weight: .bold)).tracking(1.3)
+            .foregroundStyle(.white.opacity(0.55)).padding(.leading, 14).padding(.bottom, 5)
+    }
+    private func shortcut(_ label: String, _ symbol: String, _ path: String) -> some View {
+        Button { model.inspect(path) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).frame(width: 21)
+                Text(label)
+                Spacer()
+            }.padding(.horizontal, 12).frame(height: 33).contentShape(Rectangle())
+        }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.78)).help("Review " + path)
+    }
+}
