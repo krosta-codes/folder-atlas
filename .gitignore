@@ -1,3 +1,9 @@
 check
 *.app/
 .DS_Store
+.env
+data/
+*.db
+models/
+.build/
+*.log
