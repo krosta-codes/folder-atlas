@@ -2,11 +2,15 @@ import SwiftUI
 import AppKit
 
 @main struct FolderAtlas: App {
+    @StateObject private var model = Model()
+    @StateObject private var preferences = Preferences()
     var body: some Scene {
         Window("Folder Atlas", id: "main") {
-            Explorer().frame(minWidth: 854, minHeight: 590)
+            Explorer(model: model, preferences: preferences).frame(minWidth: 854, minHeight: 590)
         }.defaultSize(width: 1020, height: 694)
         .windowStyle(.hiddenTitleBar)
+        .commands { AtlasCommands(preferences: preferences, model: model) }
+        Settings { AtlasSettings(preferences: preferences, model: model) }
     }
 }
 
@@ -19,7 +23,10 @@ import AppKit
     @Published var generation = UUID()
     @Published var pane = Pane.overview
     var largest: Bool { pane == .largest }
-    @Published var allocated = false
+    @Published var allocated = UserDefaults.standard.bool(forKey: "allocated") {
+        didSet { UserDefaults.standard.set(allocated, forKey: "allocated") }
+    }
+    var busy: Bool { job != nil || cleanup.job != nil || duplicates.job != nil }
     @Published var query = ""
     @Published var stale = false
     var cleanup = ReviewState()
@@ -93,7 +100,9 @@ enum Pane: String, CaseIterable {
     case overview = "Overview", largest = "Largest files", cleanup = "Cleanup", duplicates = "Duplicates"
 }
 struct Explorer: View {
-    @StateObject private var model = Model()
+    @ObservedObject var model: Model
+    @ObservedObject var preferences: Preferences
+    @AppStorage("reduceAtlasMotion") private var reduced = false
     func open(_ item: Entry) {
         if item.folder { model.scan(model.trail + [item.url]) }
         else { reveal(item) }
@@ -106,9 +115,9 @@ struct Explorer: View {
     }
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     var body: some View {
-        let motion: Animation? = reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .easeInOut(duration: 0.32)
+        let motion: Animation? = reduced || reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .easeInOut(duration: 0.32)
         HStack(spacing: 0) {
-            AtlasRail(model: model)
+            AtlasRail(model: model, preferences: preferences)
             VStack(spacing: 0) {
                 HStack(spacing: 14) {
                     if !model.trail.isEmpty {
@@ -154,6 +163,18 @@ struct Explorer: View {
         .preferredColorScheme(.dark)
         .onChange(of: model.pane) { _, _ in
             if model.stale { model.scan(model.trail) }
+        }
+        .task {
+            do {
+                try await Task.sleep(for: .seconds(30))
+                while !Task.isCancelled {
+                    let last = UserDefaults.standard.double(forKey: "lastSuccessfulCheck")
+                    if Date.now.timeIntervalSince1970 - last >= 86400 {
+                        preferences.check(busy: model.busy, manual: false)
+                    }
+                    try await Task.sleep(for: .seconds(model.busy ? 300 : 86400))
+                }
+            } catch {}
         }
         .onDisappear { model.job?.cancel() }
         #if ATLAS_FIXTURE

@@ -118,6 +118,7 @@ struct AtlasArt: View {
 struct AtlasAction: ButtonStyle {
     let pane: Pane
     @Environment(\.accessibilityReduceMotion) var reduce
+    @AppStorage("reduceAtlasMotion") private var reduced = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 15, weight: .semibold))
             .foregroundStyle(Color(red: 0.03, green: 0.07, blue: 0.14))
@@ -125,7 +126,7 @@ struct AtlasAction: ButtonStyle {
             .background(pane.light.gradient, in: Capsule())
             .overlay(Capsule().stroke(.white.opacity(0.44)))
             .shadow(color: pane.glow.opacity(0.45), radius: 14, y: 5)
-            .scaleEffect(configuration.isPressed && !reduce ? 0.97 : 1)
+            .scaleEffect(configuration.isPressed && !reduce && !reduced ? 0.97 : 1)
             .brightness(configuration.isPressed ? -0.07 : 0)
     }
 }
@@ -160,6 +161,8 @@ private final class RailHover: ObservableObject { @Published var pane: Pane? }
 
 struct AtlasRail: View {
     @ObservedObject var model: Model
+    @ObservedObject var preferences: Preferences
+    @Environment(\.openSettings) private var openSettings
     @Namespace private var highlight
     @StateObject private var hover = RailHover()
     var body: some View {
@@ -201,8 +204,24 @@ struct AtlasRail: View {
             shortcut("Downloads", "arrow.down.circle", "Downloads")
             Spacer(minLength: 18)
             Divider()
-            Label("On this Mac", systemImage: "lock.shield").font(.callout).foregroundStyle(.secondary)
-                .padding(.leading, 14).padding(.top, 11)
+            Button {
+                preferences.page = preferences.notice == nil ? .general : .updates
+                preferences.notice = nil
+                openSettings()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "gearshape").frame(width: 21)
+                    Text(preferences.notice == nil ? "Settings" : "Update available")
+                    Spacer()
+                    if preferences.notice != nil { Circle().fill(.teal).frame(width: 7, height: 7) }
+                }.padding(.horizontal, 12).frame(height: 32).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Button {
+                preferences.page = .account
+                openSettings()
+            } label: {
+                Label("On this Mac", systemImage: "person.crop.circle").font(.callout)
+            }.buttonStyle(.plain).foregroundStyle(.secondary).padding(.leading, 14)
         }.padding(.horizontal, 14).padding(.top, 26).padding(.bottom, 24)
             .frame(width: 211).background(.black.opacity(0.32))
             .overlay(alignment: .trailing) { Divider() }

@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ScanView: View {
+    @AppStorage("showScanLocation") private var showLocation = true
+    @AppStorage("reduceAtlasMotion") private var reducePreference = false
     let pane: Pane
     let title: String
     let progress: ScanProgress
@@ -9,7 +11,7 @@ struct ScanView: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        let still = reduced || phase != .active || ProcessInfo.processInfo.isLowPowerModeEnabled
+        let still = reducePreference || reduced || phase != .active || ProcessInfo.processInfo.isLowPowerModeEnabled
         VStack(spacing: 12) {
             ZStack {
                 AtlasArt(pane: pane).scaleEffect(0.69)
@@ -29,7 +31,7 @@ struct ScanView: View {
                 }
             }.frame(width: 174, height: 174).padding(.bottom, 8).accessibilityHidden(true)
             Text(title).font(.system(size: 26, weight: .bold, design: .rounded)).lineLimit(1)
-            Text(progress.location).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).frame(maxWidth: 390)
+            Text(showLocation ? progress.location : "Working locally").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).frame(maxWidth: 390)
             HStack(spacing: 20) {
                 Label("\(progress.files.formatted()) files", systemImage: "doc.on.doc")
                 Label(progress.bytes.formatted(.byteCount(style: .file)), systemImage: "internaldrive")

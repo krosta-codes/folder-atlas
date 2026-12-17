@@ -19,6 +19,18 @@ Cleanup starts with a metadata scan when you click Find Candidates. Shortcuts op
 
 Duplicates runs only when you choose Compare Files. It groups eligible local files by size, uses streaming SHA-256 and compares matching files byte for byte. It offers Finder inspection only. Both reviews exclude known cloud locations, protected paths, empty files, symbolic links, hard-linked files and files owned by other users. Custom sync folders can escape name-based filtering. Avoid selecting synced folders. Review a specific local folder within your home directory. Selecting the entire home folder for review is unsupported. Counts reflect eligible entries and excluded paths, including entire skipped subtrees. Inaccessible or changing files may be omitted.
 
+## Settings
+
+Open Settings from the sidebar or press Command-comma. General saves the storage size mode and reduced animations. Privacy can hide folder names during scanning and opens macOS Privacy & Security. Restore Default Preferences resets these controls and automatic checks. It leaves files and system permissions alone.
+
+## Account
+
+On this Mac uses the current macOS user. No network account is required. Preferences are stored per user. Scan results are kept in memory.
+
+## Updates
+
+The local build reads VERSION from ~/Projects/apps/FolderAtlas and compares it with the installed version. Check for Updates is in the app menu and the Updates panel. Automatic checks start after 30 seconds, skip active scans and run daily. Turn them off in Settings or run `defaults write local.folderatlas updateCheck -bool false`. A manual check still works. There is no remote feed, background installation or automatic restart. To rebuild after reviewing newer local source, quit the app and run `./update.sh` from this checkout.
+
 ## Where it runs
 
 Local macOS with Swift and the sibling app-icons renderer. No server, login, telemetry or persistent scan database. The build is ad hoc signed for local use.
