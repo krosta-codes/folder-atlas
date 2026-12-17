@@ -1,0 +1,342 @@
+import SwiftUI
+import AppKit
+import Darwin
+import Security
+
+struct AtlasApplication: Identifiable, Sendable {
+    let url: URL
+    let bundle: String
+    let version: String
+    let feed: URL?
+    let stamp: stat
+    let plistStamp: stat
+    let executableStamp: stat
+    var id: URL { url }
+    var name: String { url.deletingPathExtension().lastPathComponent }
+
+    static func info(_ url: URL) -> AtlasApplication? {
+        var stamp = stat()
+        guard url.pathExtension == "app",
+              fstatat(AT_FDCWD, url.path, &stamp, AT_SYMLINK_NOFOLLOW_ANY) == 0,
+              stamp.st_mode & S_IFMT == S_IFDIR,
+              stamp.st_flags & UInt32(SF_DATALESS) == 0 else { return nil }
+        let plist = url.appendingPathComponent("Contents/Info.plist")
+        let fd = open(plist.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW_ANY)
+        guard fd >= 0 else { return nil }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        var file = stat()
+        guard fstat(fd, &file) == 0, file.st_mode & S_IFMT == S_IFREG,
+              file.st_size > 0, file.st_size <= 2_097_152,
+              let data = try? handle.read(upToCount: 2_097_152),
+              let dict = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              dict["CFBundlePackageType"] as? String == "APPL",
+              let executable = dict["CFBundleExecutable"] as? String,
+              !executable.isEmpty, !executable.contains("/"), !executable.utf8.contains(0),
+              let identifier = dict["CFBundleIdentifier"] as? String,
+              identifier.range(of: #"^[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)+$"#, options: .regularExpression) != nil
+        else { return nil }
+        let binary = url.appendingPathComponent("Contents/MacOS").appendingPathComponent(executable)
+        var code = stat()
+        guard fstatat(AT_FDCWD, binary.path, &code, AT_SYMLINK_NOFOLLOW_ANY) == 0,
+              code.st_mode & S_IFMT == S_IFREG, code.st_mode & 0o111 != 0 else { return nil }
+        let version = dict["CFBundleShortVersionString"] as? String ?? dict["CFBundleVersion"] as? String ?? "Unknown"
+        let feed = (dict["SUFeedURL"] as? String).flatMap { trustedFeed($0, bundle: identifier) }
+        return AtlasApplication(url: url, bundle: identifier, version: version, feed: feed, stamp: stamp, plistStamp: file, executableStamp: code)
+    }
+
+    static func trustedFeed(_ value: String, bundle: String) -> URL? {
+        let feeds = [
+            "com.googlecode.iterm2": ["https://iterm2.com/appcasts/final_new.xml", "https://iterm2.com/appcasts/final.xml"],
+            "com.knollsoft.Rectangle": ["https://rectangleapp.com/downloads/updates.xml"],
+            "com.colliderli.iina": ["https://www.iina.io/appcast.xml", "https://iina.io/appcast.xml"]
+        ]
+        guard feeds[bundle]?.contains(value) == true else { return nil }
+        return URL(string: value)
+    }
+
+    func signedByDeveloper() -> Bool {
+        var code: SecStaticCode?
+        var req: SecRequirement?
+        let requirement = "anchor apple generic and identifier \"\(bundle)\""
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString(requirement as CFString, [], &req) == errSecSuccess, let req else { return false }
+        let flags = SecCSFlags(rawValue: kSecCSDoNotValidateResources)
+        return SecStaticCodeCheckValidity(code, flags, req) == errSecSuccess
+    }
+
+    func eligible(roots: [URL], ownBundle: String?, running: Set<String>) -> Bool {
+        let lower = bundle.lowercased()
+        return roots.contains { $0.path == url.deletingLastPathComponent().path } &&
+            !lower.hasPrefix("com.apple.") && bundle != ownBundle && !running.contains(bundle) &&
+            url.path != Bundle.main.bundleURL.path && !Bundle.main.bundleURL.path.hasPrefix(url.path + "/") &&
+            stamp.st_uid == geteuid() && stamp.st_mode & 0o022 == 0 &&
+            stamp.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND | UF_HIDDEN | SF_DATALESS) == 0 &&
+            !url.lastPathComponent.hasPrefix(".")
+    }
+
+    func revalidated(roots: [URL], ownBundle: String?, running: Set<String>) -> Bool {
+        guard eligible(roots: roots, ownBundle: ownBundle, running: running),
+              let now = Self.info(url), now.bundle == bundle, now.version == version,
+              now.eligible(roots: roots, ownBundle: ownBundle, running: running) else { return false }
+        func same(_ a: stat, _ b: stat) -> Bool {
+            a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_size == b.st_size &&
+            a.st_ctimespec.tv_sec == b.st_ctimespec.tv_sec && a.st_ctimespec.tv_nsec == b.st_ctimespec.tv_nsec
+        }
+        return same(now.stamp, stamp) && same(now.plistStamp, plistStamp) && same(now.executableStamp, executableStamp)
+    }
+
+    static func residues(_ locations: [URL], installed: Set<String>) -> [URL] {
+        locations.flatMap { directory -> [URL] in
+            var folder = stat()
+            guard fstatat(AT_FDCWD, directory.path, &folder, AT_SYMLINK_NOFOLLOW_ANY) == 0,
+                  folder.st_mode & S_IFMT == S_IFDIR else { return [] }
+            return ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []).filter {
+                let key = $0.lastPathComponent
+                var s = stat()
+                return key.range(of: #"^(com|org|io|net)\.[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+)+$"#, options: .regularExpression) != nil &&
+                    !key.lowercased().hasPrefix("com.apple.") && !installed.contains(key) &&
+                    fstatat(AT_FDCWD, $0.path, &s, AT_SYMLINK_NOFOLLOW_ANY) == 0 &&
+                    s.st_mode & S_IFMT == S_IFDIR && s.st_uid == geteuid()
+            }
+        }.sorted { $0.path < $1.path }
+    }
+}
+
+final class AtlasAppcast: NSObject, XMLParserDelegate {
+    private var field = ""
+    private var release = ""
+    private var prerelease = false
+    private var versions: [String] = []
+    private var captured = ""
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                qualifiedName: String?, attributes: [String: String]) {
+        field = name
+        captured = ""
+        if name == "item" { release = ""; prerelease = false }
+        if name == "sparkle:channel" { prerelease = true }
+        if name == "enclosure", let version = attributes["sparkle:shortVersionString"] { release = version }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if field == "sparkle:shortVersionString" { captured += string }
+    }
+
+    func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        if name == "sparkle:shortVersionString" { release = captured.trimmingCharacters(in: .whitespacesAndNewlines) }
+        if name == "item", !prerelease { versions.append(release) }
+        field = ""
+    }
+
+    static func latest(_ data: Data, current: String) -> String? {
+        let feed = AtlasAppcast()
+        guard let xml = String(data: data, encoding: .utf8), !xml.contains("<!DOCTYPE") else { return nil }
+        let parser = XMLParser(data: data)
+        parser.delegate = feed
+        parser.shouldResolveExternalEntities = false
+        func numbers(_ version: String) -> [Int]? {
+            let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+            let values = parts.compactMap { Int($0) }
+            guard !parts.isEmpty, parts.count == values.count, values.allSatisfy({ $0 >= 0 }) else { return nil }
+            return values + Array(repeating: 0, count: max(0, 8 - values.count))
+        }
+        guard parser.parse(), let installed = numbers(current) else { return nil }
+        var best = installed
+        var result: String?
+        for text in feed.versions {
+            if let parts = numbers(text), best.lexicographicallyPrecedes(parts) { best = parts; result = text }
+        }
+        return result
+    }
+}
+
+private final class AtlasRedirectGuard: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+private func lookupRelease(_ item: AtlasApplication) async -> String {
+    guard let feed = item.feed, item.signedByDeveloper() else { return "Publisher verification failed" }
+    let config = URLSessionConfiguration.ephemeral
+    config.httpShouldSetCookies = false
+    config.urlCredentialStorage = nil
+    config.timeoutIntervalForRequest = 8
+    config.timeoutIntervalForResource = 15
+    let session = URLSession(configuration: config, delegate: AtlasRedirectGuard(), delegateQueue: nil)
+    defer { session.invalidateAndCancel() }
+    do {
+        let (bytes, response) = try await session.bytes(from: feed)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { return "Feed unavailable" }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < 2_097_152 else { return "Feed too large" }
+            data.append(byte)
+        }
+        if let latest = AtlasAppcast.latest(data, current: item.version) { return "New version " + latest }
+        return "No newer version verified"
+    } catch { return "Feed unavailable" }
+}
+
+@MainActor private final class AtlasAppsModel: ObservableObject {
+    @Published var apps: [AtlasApplication] = []
+    @Published var leftovers: [URL] = []
+    @Published var status = ""
+    @Published var filter = ""
+    @Published var tab = 0
+    @Published var loading = false
+    @Published var checks: [URL: String] = [:]
+    let home = FileManager.default.homeDirectoryForCurrentUser
+    var writableRoots: [URL] { [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")] }
+
+    func reload() {
+        guard !loading else { return }
+        loading = true
+        checks = [:]
+        let roots = writableRoots + [URL(fileURLWithPath: "/System/Applications")]
+        let locations = ["Library/Caches", "Library/Logs"].map { home.appendingPathComponent($0) }
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                let found = roots.flatMap { root -> [AtlasApplication] in
+                    var s = stat()
+                    guard fstatat(AT_FDCWD, root.path, &s, AT_SYMLINK_NOFOLLOW_ANY) == 0,
+                          s.st_mode & S_IFMT == S_IFDIR else { return [] }
+                    let entries = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
+                    return (entries ?? []).compactMap(AtlasApplication.info)
+                }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                return (found, AtlasApplication.residues(locations, installed: Set(found.map(\.bundle))))
+            }.value
+            apps = result.0
+            leftovers = result.1
+            loading = false
+        }
+    }
+
+    func canMove(_ item: AtlasApplication) -> Bool {
+        let processes = NSWorkspace.shared.runningApplications
+        guard !processes.contains(where: {
+            [$0.bundleURL, $0.executableURL].compactMap { $0?.path }.contains {
+                $0 == item.url.path || $0.hasPrefix(item.url.path + "/")
+            }
+        }) else { return false }
+        return item.revalidated(roots: writableRoots, ownBundle: Bundle.main.bundleIdentifier,
+                                running: Set(processes.compactMap(\.bundleIdentifier)))
+    }
+
+    func confirm(_ item: AtlasApplication) {
+        guard canMove(item) else { status = "Protected, running or changed. Quit the app and refresh."; return }
+        let dialog = NSAlert()
+        dialog.alertStyle = .warning
+        dialog.messageText = "Move \(item.name) to Trash?"
+        dialog.informativeText = item.url.path + "\n\nOnly the app bundle will move. Its data and settings stay in place. Restore it using Put Back in Trash."
+        dialog.addButton(withTitle: "Cancel")
+        dialog.addButton(withTitle: "Move to Trash").hasDestructiveAction = true
+        guard dialog.runModal() == .alertSecondButtonReturn else { return }
+        guard canMove(item) else { status = "The app changed or is running. Refresh and retry."; return }
+        do {
+            var receipt: NSURL?
+            try FileManager.default.trashItem(at: item.url, resultingItemURL: &receipt)
+            status = receipt == nil ? "Check Trash to confirm the move." : item.name + " moved to Trash."
+            reload()
+        } catch { status = error.localizedDescription }
+    }
+
+    func check(_ item: AtlasApplication) {
+        checks[item.url] = "Checking…"
+        Task { checks[item.url] = await lookupRelease(item) }
+    }
+}
+
+struct ApplicationsPane: View {
+    @StateObject private var model = AtlasAppsModel()
+
+    private func reveal(_ url: URL) -> some View {
+        Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
+            Image(systemName: "magnifyingglass")
+        }.help("Reveal in Finder").accessibilityLabel("Reveal in Finder")
+    }
+
+    private func appRow(_ item: AtlasApplication) -> some View {
+        HStack(spacing: 10) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path)).resizable().frame(width: 34, height: 34)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.name).fontWeight(.semibold)
+                Text(item.version + "   ·   " + (model.tab == 1 ? item.feed?.host ?? "" : item.url.path))
+                    .font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
+            }.lineLimit(1)
+            Spacer()
+            if model.tab == 1 {
+                if let state = model.checks[item.url] { Text(state).font(.caption).foregroundStyle(.mint) }
+                else { Button("Check") { model.check(item) } }
+            } else {
+                reveal(item.url)
+                if item.eligible(roots: model.writableRoots, ownBundle: Bundle.main.bundleIdentifier, running: []) {
+                    Button("Uninstall…") { model.confirm(item) }
+                } else { Image(systemName: "lock.fill").frame(width: 76).help("Protected or managed app") }
+            }
+        }
+        .padding(12).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var filtered: [AtlasApplication] {
+        model.apps.filter { item in
+            (model.tab == 0 || item.feed != nil) &&
+            (model.filter.isEmpty || item.name.localizedCaseInsensitiveContains(model.filter))
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Applications").font(.largeTitle.bold())
+                Spacer()
+                if model.loading { ProgressView().controlSize(.small) }
+                Button("Refresh") { model.status = ""; model.reload() }.disabled(model.loading)
+            }
+            Picker("Section", selection: $model.tab) {
+                Text("Installed (\(model.apps.count))").tag(0)
+                Text("Updates").tag(1)
+                Text("Possible leftovers").tag(2)
+            }.pickerStyle(.segmented).labelsHidden()
+            if model.tab == 0 {
+                Text("Top-level apps in Applications, your Applications folder and System Applications. Only eligible user-owned apps can move to Trash.")
+            } else if model.tab == 1 {
+                HStack {
+                    Text("Check contacts the listed publisher for release metadata. Supported feeds include iTerm2, IINA and Rectangle.")
+                    Spacer()
+                    Button("App Store") {
+                        if let url = URL(string: "macappstore://showUpdatesPage") { NSWorkspace.shared.open(url) }
+                    }
+                }
+            } else {
+                Text("Caches and logs without a matching app in this inventory. They may still be in use. Inspect in Finder.")
+            }
+            TextField("Filter names", text: $model.filter).textFieldStyle(.roundedBorder)
+            ScrollView {
+                LazyVStack(spacing: 7) {
+                    if model.tab == 2 {
+                        let entries = model.leftovers.filter { model.filter.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(model.filter) }
+                        if entries.isEmpty { Text("No matching folders").padding() }
+                        ForEach(entries, id: \.self) { url in
+                            HStack {
+                                Image(systemName: "folder.fill").foregroundStyle(.mint)
+                                Text(url.lastPathComponent).lineLimit(1)
+                                Spacer()
+                                Text(url.deletingLastPathComponent().lastPathComponent).foregroundStyle(.secondary)
+                                reveal(url)
+                            }.padding(12).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
+                        }
+                    } else {
+                        let entries = filtered
+                        if entries.isEmpty { Text(model.tab == 1 ? "No matching supported feeds" : "No matching apps").padding() }
+                        ForEach(entries) { item in appRow(item) }
+                    }
+                }
+            }
+            if !model.status.isEmpty { Text(model.status).foregroundStyle(.mint).lineLimit(2) }
+        }.padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.colorScheme, .dark).tint(.mint).onAppear { model.reload() }
+    }
+}
