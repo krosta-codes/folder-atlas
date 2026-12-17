@@ -15,9 +15,11 @@ import AppKit
     @Published var error: String?
     @Published var job: Task<Report, Error>?
     @Published var generation = UUID()
-    @Published var largest = false
+    @Published var pane = Pane.overview
+    var largest: Bool { pane == .largest }
     @Published var allocated = false
     @Published var query = ""
+    @Published var stale = false
     var diskRows: [Entry] = []
     func scan(_ path: [URL]) {
         guard let root = path.last else { return }
@@ -25,7 +27,8 @@ import AppKit
         let id = UUID()
         generation = id
         query = ""
-        if trail != path { largest = false }
+        if trail != path { pane = .overview }
+        stale = false
         diskRows = []
         trail = path
         result = nil
@@ -45,6 +48,12 @@ import AppKit
         }
     }
 
+    func inspect(_ relative: String) {
+        let path = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(relative, isDirectory: true)
+        scan([path])
+        pane = .cleanup
+    }
+
     func choose() {
         let picker = NSOpenPanel()
         picker.canChooseFiles = false
@@ -54,6 +63,9 @@ import AppKit
         if picker.runModal() == .OK, let url = picker.url { scan([url]) }
     }
 
+}
+enum Pane: String, CaseIterable {
+    case overview = "Overview", largest = "Largest files", cleanup = "Cleanup", duplicates = "Duplicates"
 }
 struct Explorer: View {
     @StateObject private var model = Model()
@@ -85,6 +97,15 @@ struct Explorer: View {
                         Text("Explore folder sizes and find your largest files. Scans stay on this Mac.")
                             .foregroundStyle(.secondary)
                         Button("Choose Folder…", action: model.choose).buttonStyle(.borderedProminent).controlSize(.large)
+                        if model.error == nil {
+                            Divider().frame(width: 350).padding(.vertical, 8)
+                            Text("Review a common cleanup location").font(.headline)
+                            HStack {
+                                Button("Caches") { model.inspect("Library/Caches") }
+                                Button("Logs") { model.inspect("Library/Logs") }
+                                Button("Downloads") { model.inspect("Downloads") }
+                            }
+                        }
                     }
                 }.padding(36)
             }
@@ -94,7 +115,15 @@ struct Explorer: View {
                 .disabled(model.trail.count < 2).keyboardShortcut("[")
             Button { model.scan(model.trail) } label: { Label("Rescan", systemImage: "arrow.clockwise") }
                 .disabled(model.trail.isEmpty || model.job != nil).keyboardShortcut("r")
+            Menu {
+                Button("Caches") { model.inspect("Library/Caches") }
+                Button("Logs") { model.inspect("Library/Logs") }
+                Button("Downloads") { model.inspect("Downloads") }
+            } label: { Label("Locations", systemImage: "folder.badge.gearshape") }
             Button("Choose Folder…", action: model.choose).keyboardShortcut("o")
+        }
+        .onChange(of: model.pane) { _, _ in
+            if model.stale { model.scan(model.trail) }
         }
         .onDisappear { model.job?.cancel() }
         #if ATLAS_FIXTURE
@@ -103,7 +132,7 @@ struct Explorer: View {
     }
 
     @ViewBuilder func dashboard(_ report: Report, _ root: URL) -> some View {
-        let disk = model.allocated && !model.largest
+        let disk = model.allocated && model.pane == .overview
         let rows = disk ? model.diskRows : report.rows
         let source = model.largest ? report.largest : rows
         let total = disk ? report.allocated : report.total
@@ -116,31 +145,36 @@ struct Explorer: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing) {
-                    Text(size(total)).font(.title.monospacedDigit().bold())
-                    Text("\(report.files) \(report.files == 1 ? "file" : "files") · \(disk ? "Allocated" : "Logical")").foregroundStyle(.secondary)
+                    if model.stale { Text("Rescan for updated sizes").font(.callout) }
+                    else { Text(size(total)).font(.title.monospacedDigit().bold()) }
+                    if !model.stale { Text("\(report.files) \(report.files == 1 ? "file" : "files") · \(disk ? "Allocated" : "Logical")").foregroundStyle(.secondary) }
                 }
             }
-            if !model.largest && total > 0 {
+            if model.pane == .overview && total > 0 {
                 StorageMap(rows: rows, allocated: disk, open: open).frame(height: 60)
             }
             HStack {
-                Picker("View", selection: $model.largest) {
-                    Text("Overview").tag(false)
-                    Text("Largest files").tag(true)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 225)
-                if !model.largest {
+                Picker("View", selection: $model.pane) {
+                    ForEach(Pane.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 398)
+                Spacer()
+                if model.pane == .overview {
                     Picker("Size", selection: $model.allocated) {
                         Text("Logical").tag(false)
                         Text("Allocated").tag(true)
-                    }.labelsHidden().pickerStyle(.menu).frame(width: 125)
-                } else {
-                    Text("Top 100 by logical size").font(.callout).foregroundStyle(.secondary)
+                    }.labelsHidden().pickerStyle(.menu).frame(width: 110)
                 }
-                Spacer()
-                TextField("Filter names", text: $model.query).textFieldStyle(.roundedBorder).frame(width: 180)
+                if model.pane == .overview || model.largest {
+                    TextField("Filter names", text: $model.query).textFieldStyle(.roundedBorder).frame(width: 160)
+                }
             }
         }.padding(22)
         Divider()
+        if model.pane == .duplicates || model.pane == .cleanup {
+            ReviewPane(root: root, duplicates: model.pane == .duplicates) {
+                model.stale = true
+            }.id(model.pane)
+        } else {
         List(visible, id: \.self) { i in
             let row = source[i]
             HStack(spacing: 12) {
@@ -170,8 +204,9 @@ struct Explorer: View {
         }
         Divider()
         VStack(alignment: .leading, spacing: 3) {
-            Text("\(visible.count) shown · Single volume · \(report.skipped) entries skipped · \(report.hardLinks) repeat hard links excluded")
+            Text("\(visible.count) shown\(model.largest ? " of top 100" : "") · Single volume · \(report.skipped) entries skipped · \(report.hardLinks) repeat hard links excluded")
             if disk { Text("Allocated sizes can include shared blocks. Unknown sizes: \(report.unknownAllocated).") }
         }.font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+    }
     }
 }

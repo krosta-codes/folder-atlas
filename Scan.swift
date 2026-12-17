@@ -50,7 +50,8 @@ struct DirectoryScope {
     }
 }
 
-func measure(_ root: URL, didMeasure: ((Int) -> Void)? = nil) throws -> Report {
+func measure(_ root: URL, include: ((URL) -> Bool)? = nil,
+             visitFile: ((URL, stat) throws -> Void)? = nil, didMeasure: ((Int) -> Void)? = nil) throws -> Report {
     var scope = DirectoryScope()
     try Task.checkCancellation()
     guard root.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
@@ -97,6 +98,10 @@ func measure(_ root: URL, didMeasure: ((Int) -> Void)? = nil) throws -> Report {
             let folder = kind == S_IFDIR
             guard folder || kind == S_IFREG else { report.skipped += 1; continue }
             let child = url.appendingPathComponent(name, isDirectory: folder)
+            if let include, !include(child) {
+                report.skipped += 1
+                continue
+            }
             let index = rowIndex ?? report.rows.count
             if rowIndex == nil { report.rows.append(Entry(url: child, folder: folder)) }
             if folder {
@@ -119,6 +124,7 @@ func measure(_ root: URL, didMeasure: ((Int) -> Void)? = nil) throws -> Report {
             report.rows[index].bytes += bytes
             report.rows[index].allocated += allocated
             report.files += 1
+            try visitFile?(child, info)
             didMeasure?(report.files)
             let file = Entry(url: child, folder: false, bytes: bytes, allocated: allocated)
             if report.largest.count == 100, let last = report.largest.last {

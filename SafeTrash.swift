@@ -14,38 +14,10 @@ private enum TrashError: LocalizedError {
 struct TrashTicket: Sendable {
     let url: URL
     private let snapshot: stat
-    private static let home = FileManager.default.homeDirectoryForCurrentUser.pathComponents
-
-    private static func allowed(_ url: URL) -> Bool {
-        guard url.isFileURL, (url.host ?? "").isEmpty, url.query == nil, url.fragment == nil,
-              !url.path.utf8.contains(0), !url.hasDirectoryPath else { return false }
-        let path = url.pathComponents
-        guard !path.contains(".."), !path.contains("."), path.first == "/" else { return false }
-        var relative: ArraySlice<String>
-        if path.starts(with: home) {
-            relative = path.dropFirst(home.count)
-            if relative.first?.lowercased() == "library" {
-                guard relative.count > 2, ["caches", "logs"].contains(relative.dropFirst().first!.lowercased())
-                else { return false }
-                relative = relative.dropFirst(2)
-            }
-        } else if path.starts(with: ["/", "private", "tmp"]) {
-            relative = path.dropFirst(3)
-        } else if path.starts(with: ["/", "Volumes"]), path.count >= 4 {
-            relative = path.dropFirst(3)
-            guard !["system", "library", "applications", "usr", "private", "users", "bin", "sbin"]
-                .contains(relative.first!.lowercased()) else { return false }
-        } else { return false }
-        let packages = ["app", "bundle", "framework", "appex", "photoslibrary", "photolibrary", "xcodeproj"]
-        return !relative.isEmpty && !relative.contains { name in
-            name.hasPrefix(".") || packages.contains((name as NSString).pathExtension.lowercased())
-        }
-    }
-
     init?(url: URL, info: stat) {
         guard info.st_mode & S_IFMT == S_IFREG, info.st_uid == geteuid(), info.st_nlink == 1,
-              info.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND | UF_HIDDEN) == 0,
-              Self.allowed(url) else { return nil }
+              info.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND | UF_HIDDEN | SF_DATALESS) == 0,
+              !url.hasDirectoryPath, reviewAllowed(url) else { return nil }
         self.url = url
         snapshot = info
     }

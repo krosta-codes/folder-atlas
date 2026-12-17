@@ -14,20 +14,20 @@ private let protectedExtensions: Set<String> = [
     "pkg", "mpkg", "keychain", "keychain-db", "pem", "p12", "pfx", "kdbx", "sqlite", "db"
 ]
 private let homeRoot = FileManager.default.homeDirectoryForCurrentUser.pathComponents
-private let tempRoot = FileManager.default.temporaryDirectory.pathComponents
+private let tempRoot = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().pathComponents
 
 // File candidate filter. Traversal and action code must independently enforce
 // regular files, link safety and identity at the time of access.
 func reviewAllowed(_ url: URL) -> Bool {
-    guard url.isFileURL, (url.host ?? "").isEmpty else { return false }
+    guard url.isFileURL, !url.path.utf8.contains(0), url.query == nil, url.fragment == nil, (url.host ?? "").isEmpty else { return false }
     let parts = url.pathComponents
     guard !parts.contains(where: { $0.hasPrefix(".") }) else { return false }
     let offset: Int
     if parts.starts(with: homeRoot) { offset = homeRoot.count }
     else if parts.starts(with: ["/", "private", "tmp"]) { offset = 3 }
-    else if parts.starts(with: ["/", "tmp"]) { offset = 2 }
     else if parts.starts(with: tempRoot) { offset = tempRoot.count }
     else if parts.starts(with: ["/", "Volumes"]), parts.count > 3 {
+        guard !["system","library","applications","usr","private","users","bin","sbin","etc","var","opt","dev","cores","volumes"].contains(parts[3].lowercased()) else { return false }
         let volume = URL(fileURLWithPath: "/Volumes", isDirectory: true)
             .appendingPathComponent(parts[2], isDirectory: true)
         guard (try? volume.resourceValues(forKeys: [.volumeIsLocalKey]).volumeIsLocal) == true else { return false }

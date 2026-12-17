@@ -106,10 +106,10 @@ import Darwin
         let active = Task.detached {
             var count = 0
             do {
-                _ = try measure(many) { n in
+                _ = try measure(many, didMeasure: { n in
                     count = n
                     if n == 7 { withUnsafeCurrentTask { $0?.cancel() } }
-                }
+                })
                 fatalError("Scan continued after cancellation")
             } catch is CancellationError { precondition(count == 7) }
         }

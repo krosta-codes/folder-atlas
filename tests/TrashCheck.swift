@@ -25,6 +25,12 @@ import Darwin
         try Data([1]).write(to: file)
         let initial = metadata(file)
         let ticket = TrashTicket(url: file, info: initial)!
+        for path in ["/tmp/test", "/Volumes/Macintosh HD/private/test", "/Volumes/Macintosh HD/Users/test"] {
+            let item = URL(fileURLWithPath: path, isDirectory: false)
+            precondition(!reviewAllowed(item) && TrashTicket(url: item, info: initial) == nil)
+        }
+        let userTemp = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("test", isDirectory: false)
+        precondition(reviewAllowed(userTemp) && TrashTicket(url: userTemp, info: initial) != nil)
         var calls = 0
         let simulated = try validatedTrashMove(ticket) { source in
             calls += 1

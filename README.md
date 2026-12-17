@@ -1,7 +1,13 @@
 # Folder Atlas
 Class: personal · Mac only · AI: no · rung 1
 
-Explore a folder in a native, read-only Mac window. Choose a folder, open a colored segment to explore it, or select Largest files to see the top 100 regular files recursively. Click a file to reveal it in Finder. Filter names applies to the current list. Totals and the map cover the full scan.
+Explore a folder in a native Mac window. Choose a folder, open a colored segment to explore it, or select Largest files to see the top 100 regular files recursively. Click a file to reveal it in Finder. Filter names applies to the current list. Totals and the map cover the full scan.
+
+## Review tools
+
+Cleanup starts with a metadata scan when you click Find Candidates. Shortcuts open Caches, Logs and Downloads. Review flags temporary files unchanged for 14 days in temporary or cache folders, cache files and logs unchanged for 30 days, and installers or disk images directly in Downloads unchanged for 60 days. Age alone cannot tell you whether a file is still needed. Reveal opens Finder. Ignore lasts for this review. Review opens the path and reason for a single item. Only Move to Trash asks macOS to move it. Use Finder to put it back. A changed file should fail validation. A rename at the instant of the system move remains possible because the Trash API takes a path.
+
+Duplicates runs only when you choose Compare Files. It groups eligible local files by size, uses streaming SHA-256 and compares matching files byte for byte. It offers Finder inspection only. Both reviews exclude known cloud locations, protected paths, empty files, symbolic links, hard-linked files and files owned by other users. Custom sync folders can escape name-based filtering. Avoid selecting synced folders. Review a specific local folder within your home directory. Selecting the entire home folder for review is unsupported. Counts reflect eligible entries and excluded paths, including entire skipped subtrees. Inaccessible or changing files may be omitted.
 
 ## Where it runs
 
