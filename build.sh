@@ -4,8 +4,14 @@ cd "$(dirname "$0")"
 swiftc Scan.swift tests/Check.swift -o check
 ./check
 mkdir -p .build
-for unit in Version Rule Duplicate Trash Review; do
+for unit in Version Rule Duplicate Trash Review Records Health Visual Applications Protection Library; do
     case "$unit" in
+      Records) sources="Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift Records.swift" ;;
+      Health) sources=Health.swift ;;
+      Visual) sources="Scan.swift Rules.swift Visual.swift" ;;
+      Applications) sources=Applications.swift ;;
+      Protection) sources=Protection.swift ;;
+      Library) sources="Scan.swift LibraryReview.swift" ;;
       Version) sources=Version.swift ;;
       Rule) sources=Rules.swift ;;
       Duplicate) sources=Duplicates.swift ;;
@@ -35,6 +41,6 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleVersion</key><string>$version</string>
 </dict></plist>
 PLIST
-swiftc -O Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift ReviewPane.swift StorageMap.swift AtlasStyle.swift ScanView.swift Preferences.swift Version.swift App.swift -o "$app/Contents/MacOS/FolderAtlas"
+swiftc -O Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift ReviewPane.swift StorageMap.swift AtlasStyle.swift ScanView.swift Preferences.swift Version.swift Tools.swift Applications.swift Records.swift Visual.swift Health.swift LibraryReview.swift Protection.swift App.swift -o "$app/Contents/MacOS/FolderAtlas"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

@@ -5,7 +5,7 @@ import AppKit
     @Published var progress = ScanProgress()
     @Published var report: ReviewReport?
     @Published var job: Task<ReviewReport, Error>?
-    @Published var hidden = Set<URL>()
+    @Published var hidden = Records().ignored
     @Published var message: String?
     @Published var pending: Finding?
     @Published var receipt: URL?
@@ -23,7 +23,11 @@ import AppKit
         job = work
         Task {
             defer { job = nil }
-            do { report = try await work.value }
+            do {
+                let found = try await work.value
+                report = found
+                Records().record(ActivityRecord(duplicates ? "Duplicate matches" : "Cleanup candidates", found.items.count, found.items.reduce(0) { $0 + $1.bytes }))
+            }
             catch is CancellationError { message = "Stopped. No files moved." }
             catch { message = error.localizedDescription }
         }
@@ -60,6 +64,7 @@ struct ReviewPane: View {
                 Spacer()
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { state.hidden = Records().ignored }
         .onDisappear { state.job?.cancel() }
         .sheet(item: $state.pending) { item in
             VStack(alignment: .leading, spacing: 15) {
@@ -79,6 +84,7 @@ struct ReviewPane: View {
                         guard let ticket = item.ticket else { return }
                         do {
                             state.receipt = try sendToTrash(ticket)
+                            Records().record(ActivityRecord("Moved to Trash", 1, item.bytes))
                             state.message = nil
                             state.report?.items.removeAll { $0.url == item.url }
                             moved()
@@ -94,11 +100,10 @@ struct ReviewPane: View {
     }
 
     @ViewBuilder private func findings(_ report: ReviewReport) -> some View {
-        let items = report.items.filter {
-            !state.hidden.contains($0.url) && (state.query.isEmpty || $0.url.path.localizedStandardContains(state.query))
-        }
+        let visible = report.visibleItems(ignoring: duplicates ? [] : state.hidden)
+        let items = visible.filter { state.query.isEmpty || $0.url.path.localizedStandardContains(state.query) }
         HStack {
-            Text(duplicates ? "\(report.groups) matching \(report.groups == 1 ? "group" : "groups")" : "\(report.items.count) \(report.items.count == 1 ? "candidate" : "candidates")").font(.headline)
+            Text(duplicates ? "\(report.groups) matching \(report.groups == 1 ? "group" : "groups")" : "\(visible.count) \(visible.count == 1 ? "candidate" : "candidates")").font(.headline)
             Spacer()
             TextField("Filter paths", text: $state.query).textFieldStyle(.roundedBorder).frame(width: 180)
             Button("Refresh") { state.run(root, duplicates: duplicates) }
@@ -106,6 +111,7 @@ struct ReviewPane: View {
         if let message = state.message { Text(message).foregroundStyle(.orange).padding(8) }
         if let receipt = state.receipt {
             HStack {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.mint).symbolEffect(.bounce, value: receipt)
                 Text("Moved to Trash · " + receipt.path).lineLimit(1).truncationMode(.middle).help(receipt.path)
                 Button("Show in Trash") { NSWorkspace.shared.activateFileViewerSelecting([receipt]) }
             }.padding(8)
@@ -122,7 +128,7 @@ struct ReviewPane: View {
                 Text(item.bytes.formatted(.byteCount(style: .file))).monospacedDigit()
                 Button("Reveal") { reveal(item) }
                 if !duplicates {
-                    Button("Ignore") { state.hidden.insert(item.url) }.help("Hide for this review")
+                    Button("Ignore") { Records().ignore(item.url); state.hidden = Records().ignored }.help("Ignore this path in future cleanup reviews")
                     if item.ticket != nil {
                         Button("Review…") { state.pending = item }
                     } else { Text("Protected").help("File status or location prevents moving this item") }
@@ -137,7 +143,7 @@ struct ReviewPane: View {
         HStack {
             Text("\(items.count) shown · \(report.checked) eligible files · \(report.skipped) \(report.skipped == 1 ? "entry" : "entries") excluded")
             Spacer()
-            if !state.hidden.isEmpty { Button("Show ignored (\(state.hidden.count))") { state.hidden.removeAll() } }
+            if !duplicates && !state.hidden.isEmpty { Button("Reset ignored (\(state.hidden.count))") { Records().resetIgnored(); state.hidden.removeAll() } }
         }.font(.callout).foregroundStyle(.secondary).padding(12)
     }
 }

@@ -4,12 +4,16 @@ import AppKit
 @main struct FolderAtlas: App {
     @StateObject private var model = Model()
     @StateObject private var preferences = Preferences()
+    @AppStorage("atlasMonitor") private var showMonitor = false
     var body: some Scene {
         Window("Folder Atlas", id: "main") {
             Explorer(model: model, preferences: preferences).frame(minWidth: 854, minHeight: 590)
         }.defaultSize(width: 1020, height: 694)
         .windowStyle(.hiddenTitleBar)
         .commands { AtlasCommands(preferences: preferences, model: model) }
+        MenuBarExtra("Folder Atlas", systemImage: "waveform.path.ecg", isInserted: $showMonitor) {
+            AtlasMonitorMenu()
+        }.menuBarExtraStyle(.window)
         Settings { AtlasSettings(preferences: preferences, model: model) }
     }
 }
@@ -22,11 +26,63 @@ import AppKit
     @Published var job: Task<Report, Error>?
     @Published var generation = UUID()
     @Published var pane = Pane.overview
+    @Published var tool: Tool? = .smart
+    @Published var smart: SmartResult?
+    @Published var compareNext = false
+    @Published var smartJob: Task<SmartResult, Error>?
+    @Published var stage = "Mapping storage"
+
+    func mapGo(_ path: [URL]) {
+        scan(path)
+        tool = .bubbles
+    }
+
+    func startSmart(_ compare: Bool) {
+        guard !busy else { return }
+        compareNext = false
+        smart = nil
+        error = nil
+        progress = ScanProgress()
+        stage = "Mapping storage"
+        let id = UUID()
+        generation = id
+        let publish: @Sendable (String, ScanProgress) -> Void = { [weak self] label, value in
+            Task { @MainActor in
+                guard let self, self.generation == id, self.smartJob != nil else { return }
+                self.stage = label
+                self.progress = value
+            }
+        }
+        let work = Task.detached(priority: .userInitiated) {
+            try smartScan(root: startupDisk, compare: compare, progress: publish)
+        }
+        smartJob = work
+        Task {
+            let response = await work.result
+            guard id == generation else { return }
+            smartJob = nil
+            switch response {
+            case .success(let value):
+                stale = false
+                query = ""
+                trail = [startupDisk]
+                diskRows = value.storage.rows.sorted { $0.allocated == $1.allocated ? $0.url.path < $1.url.path : $0.allocated > $1.allocated }
+                cleanup = ReviewState()
+                duplicates = ReviewState()
+                cleanup.report = value.cleanup
+                duplicates.report = value.duplicates
+                result = value.storage
+                smart = value
+                Records().record(ActivityRecord("Startup disk", value.storage.files, value.storage.total))
+            case .failure(let failure): error = failure is CancellationError ? "Scan stopped" : failure.localizedDescription
+            }
+        }
+    }
     var largest: Bool { pane == .largest }
     @Published var allocated = UserDefaults.standard.bool(forKey: "allocated") {
         didSet { UserDefaults.standard.set(allocated, forKey: "allocated") }
     }
-    var busy: Bool { job != nil || cleanup.job != nil || duplicates.job != nil }
+    var busy: Bool { smartJob != nil || job != nil || cleanup.job != nil || duplicates.job != nil }
     @Published var query = ""
     @Published var stale = false
     var cleanup = ReviewState()
@@ -34,6 +90,9 @@ import AppKit
     var diskRows: [Entry] = []
     func scan(_ path: [URL]) {
         guard let root = path.last else { return }
+        smartJob?.cancel()
+        smartJob = nil
+        smart = nil
         job?.cancel()
         cleanup.job?.cancel()
         duplicates.job?.cancel()
@@ -65,6 +124,7 @@ import AppKit
             case .success(let report):
                 diskRows = report.rows.sorted { $0.allocated == $1.allocated ? $0.url.path < $1.url.path : $0.allocated > $1.allocated }
                 result = report
+                Records().record(ActivityRecord(root.path == "/" ? "Startup disk" : "Folder", report.files, report.total))
             case .failure(let failure): error = failure is CancellationError ? "Scan stopped" : failure.localizedDescription
             }
         }
@@ -77,6 +137,7 @@ import AppKit
     }
 
     func inspect(_ relative: String) {
+        tool = nil
         let path = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(relative, isDirectory: true)
         scan([path])
         pane = .cleanup
@@ -117,29 +178,35 @@ struct Explorer: View {
     var body: some View {
         let motion: Animation? = reduced || reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .easeInOut(duration: 0.32)
         HStack(spacing: 0) {
-            AtlasRail(model: model, preferences: preferences)
+            AtlasRail(model: model, preferences: preferences).disabled(model.smartJob != nil || model.job != nil)
             VStack(spacing: 0) {
                 HStack(spacing: 14) {
-                    if !model.trail.isEmpty {
+                    if model.tool == nil && !model.trail.isEmpty {
                         Button { model.scan(Array(model.trail.dropLast())) } label: {
                             Image(systemName: "chevron.left").frame(width: 20)
                         }.disabled(model.trail.count < 2).keyboardShortcut("[").help("Back").accessibilityLabel("Back")
                     }
-                    Text(model.pane.rawValue).font(.system(size: 18, weight: .semibold, design: .rounded))
+                    Text(model.tool?.rawValue ?? model.pane.rawValue).font(.system(size: 18, weight: .semibold, design: .rounded))
                     Spacer()
-                    if !model.trail.isEmpty {
+                    if model.tool == nil && !model.trail.isEmpty {
                         Button { model.scan(model.trail) } label: { Label("Rescan", systemImage: "arrow.clockwise") }
                             .disabled(model.job != nil).keyboardShortcut("r")
                     }
-                    if let root = model.trail.last, root.path != "/" {
+                    if model.tool == nil, let root = model.trail.last, root.path != "/" {
                         Button("Scan My Mac", action: model.scanMac).disabled(model.job != nil)
                     }
-                    Button(action: model.choose) { Label("Choose Folder…", systemImage: "folder.badge.plus") }
-                        .keyboardShortcut("o")
+                    if model.tool == nil {
+                        Button(action: model.choose) { Label("Choose Folder…", systemImage: "folder.badge.plus") }
+                            .keyboardShortcut("o")
+                    }
                 }.controlSize(.large).padding(.horizontal, 26).frame(height: 66)
                 ZStack {
                     Group {
-                        if let report = model.result, let root = model.trail.last {
+                        if let job = model.smartJob {
+                            ScanView(pane: .overview, title: model.stage, progress: model.progress) { job.cancel() }
+                        } else if let tool = model.tool, model.job == nil {
+                            ToolPane(tool: tool, model: model).padding(.horizontal, 20).padding(.bottom, 20)
+                        } else if let report = model.result, let root = model.trail.last {
                             dashboard(report, root)
                         } else if let job = model.job {
                             ScanView(pane: model.pane, title: model.trail.last?.path == "/" ? "Scanning your Mac" : "Measuring folder",
@@ -153,17 +220,15 @@ struct Explorer: View {
                             AtlasIntro(pane: model.pane, message: model.error, label: "Scan My Mac", action: model.scanMac)
                                 .padding(.bottom, 42)
                         }
-                    }.id(model.pane)
+                    }.id(model.tool?.rawValue ?? model.pane.rawValue)
                         .transition(motion == nil ? .identity : .opacity.combined(with: .offset(y: 9)))
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background { AtlasBackdrop(pane: model.pane).id(model.pane).transition(.opacity) }
         .animation(motion, value: model.pane)
+        .animation(motion, value: model.tool)
         .preferredColorScheme(.dark)
-        .onChange(of: model.pane) { _, _ in
-            if model.stale { model.scan(model.trail) }
-        }
         .task {
             do {
                 try await Task.sleep(for: .seconds(30))
@@ -176,9 +241,9 @@ struct Explorer: View {
                 }
             } catch {}
         }
-        .onDisappear { model.job?.cancel() }
+        .onDisappear { model.job?.cancel(); model.smartJob?.cancel() }
         #if ATLAS_FIXTURE
-        .onAppear { model.scan([URL(fileURLWithPath: CommandLine.arguments[1])]) }
+        .onAppear { model.tool = nil; model.scan([URL(fileURLWithPath: CommandLine.arguments[1])]) }
         #endif
     }
 
@@ -202,11 +267,16 @@ struct Explorer: View {
                     if !model.stale { Text("\(report.files) \(report.files == 1 ? "file" : "files") · \(disk ? "Allocated" : "Logical")").foregroundStyle(.secondary) }
                 }
             }
-            if model.pane == .overview && total > 0 {
+            if model.pane == .overview && total > 0 && !model.stale {
                 StorageMap(rows: rows, allocated: disk, open: open).frame(height: 60)
             }
         }.padding(18).atlasPanel()
-        if model.pane == .duplicates || model.pane == .cleanup {
+        if model.stale && model.pane != .cleanup {
+            Spacer()
+            Text("Files changed since the scan. Rescan to update this view.")
+            Button("Rescan") { model.scan(model.trail) }
+            Spacer()
+        } else if model.pane == .duplicates || model.pane == .cleanup {
             ReviewPane(root: root, duplicates: model.pane == .duplicates, state: model.pane == .duplicates ? model.duplicates : model.cleanup) {
                 model.stale = true
             }

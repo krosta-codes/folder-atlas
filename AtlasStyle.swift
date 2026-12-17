@@ -170,11 +170,15 @@ struct AtlasRail: View {
             HStack(spacing: 10) {
                 Image(systemName: "folder.fill").font(.system(size: 22)).foregroundStyle(model.pane.light.gradient)
                 Text("Folder Atlas").font(.system(size: 19, weight: .bold, design: .rounded))
-            }.padding(.horizontal, 12).padding(.bottom, 29)
-            heading("Storage")
+            }.padding(.horizontal, 12).padding(.bottom, 12)
+            ScrollView {
+            VStack(alignment: .leading, spacing: 4) {
+            toolRow(.smart)
+            heading("Storage").padding(.top, 12)
             ForEach(Pane.allCases, id: \.self) { pane in
-                let active = pane == model.pane
+                let active = pane == model.pane && model.tool == nil
                 Button {
+                    model.tool = nil
                     if model.pane != pane { model.query = ""; model.pane = pane }
                 } label: {
                     HStack(spacing: 12) {
@@ -182,7 +186,7 @@ struct AtlasRail: View {
                             .foregroundStyle(pane.light).frame(width: 21)
                         Text(pane.rawValue).font(.system(size: 14, weight: active ? .semibold : .regular))
                         Spacer()
-                    }.padding(.horizontal, 12).frame(height: 43).contentShape(Rectangle())
+                    }.padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
                         .background {
                             if active {
                                 RoundedRectangle(cornerRadius: 13, style: .continuous).fill(pane.glow.opacity(0.27))
@@ -198,11 +202,19 @@ struct AtlasRail: View {
                         else if hover.pane == pane { hover.pane = nil }
                     }
             }
-            heading("Quick cleanup").padding(.top, 25)
+            toolRow(.bubbles)
+            toolRow(.similar)
+            heading("System").padding(.top, 12)
+            ForEach([Tool.apps, .performance, .protection, .browser, .mail, .models, .cloud]) { toolRow($0) }
+            heading("Insights").padding(.top, 12)
+            toolRow(.activity)
+            toolRow(.assistant)
+            heading("Quick cleanup").padding(.top, 12)
             shortcut("Caches", "internaldrive", "Library/Caches")
             shortcut("Logs", "doc.text", "Library/Logs")
             shortcut("Downloads", "arrow.down.circle", "Downloads")
-            Spacer(minLength: 18)
+            }.padding(.vertical, 3)
+            }.scrollIndicators(.automatic)
             Divider()
             Button {
                 preferences.page = preferences.notice == nil ? .general : .updates
@@ -225,6 +237,19 @@ struct AtlasRail: View {
         }.padding(.horizontal, 14).padding(.top, 26).padding(.bottom, 24)
             .frame(width: 211).background(.black.opacity(0.32))
             .overlay(alignment: .trailing) { Divider() }
+    }
+    private func toolRow(_ item: Tool) -> some View {
+        let active = model.tool == item
+        return Button {
+            model.tool = item
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: item.icon).foregroundStyle(Color.mint).frame(width: 21)
+                Text(item.rawValue).font(.system(size: 14, weight: active ? .semibold : .regular))
+                Spacer()
+            }.padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
+             .background(RoundedRectangle(cornerRadius: 12).fill(active ? Color.teal.opacity(0.34) : .clear))
+        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
     }
     private func heading(_ title: String) -> some View {
         Text(title.uppercased()).font(.system(size: 10, weight: .bold)).tracking(1.3)

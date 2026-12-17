@@ -55,6 +55,7 @@ struct AtlasCommands: Commands {
 struct AtlasSettings: View {
     @ObservedObject var preferences: Preferences
     @ObservedObject var model: Model
+    @AppStorage("atlasMonitor") private var monitor = false
     @AppStorage("updateCheck") private var automatic = true
     @AppStorage("lastSuccessfulCheck") private var lastCheck = 0.0
     @AppStorage("reduceAtlasMotion") private var reduced = false
@@ -83,10 +84,12 @@ struct AtlasSettings: View {
                             Text("Logical").tag(false)
                             Text("Allocated").tag(true)
                         }
+                        Toggle("Show resource monitor in menu bar", isOn: $monitor)
                         Toggle("Reduce animations", isOn: $reduced)
                         Text("System Reduce Motion and Low Power Mode take priority.").font(.caption).foregroundStyle(.secondary)
                     }
                     Button("Restore Default Preferences") {
+                        monitor = false
                         reduced = false
                         showLocation = true
                         automatic = true
@@ -95,7 +98,7 @@ struct AtlasSettings: View {
                 case .privacy:
                     Section("Scan privacy") {
                         Toggle("Show current folder while scanning", isOn: $showLocation)
-                        Text("Scan results stay in memory on this Mac. Duplicate comparison reads eligible local files. Update checks use the local checkout.").fixedSize(horizontal: false, vertical: true)
+                        Text("File lists stay in memory. Activity stores counts and sizes. Ignored paths are hashed. App update lookups may contact publishers when requested.").fixedSize(horizontal: false, vertical: true)
                     }
                     Section("Folder access") {
                         Text("macOS controls access. Unreadable entries are skipped and counted.").fixedSize(horizontal: false, vertical: true)
