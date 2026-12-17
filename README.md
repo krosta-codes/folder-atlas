@@ -1,7 +1,13 @@
 # Folder Atlas
 Class: personal · Mac only · AI: no · rung 1
 
-Explore a folder in a native Mac window. Choose a folder, open a colored segment to explore it, or select Largest files to see the top 100 regular files recursively. Click a file to reveal it in Finder. Filter names applies to the current list. Totals and the map cover the full scan.
+Select Scan My Mac to measure accessible startup disk files, or use Choose Folder for a narrower scope. Open a colored segment to explore it or select Largest files to see the top 100 regular files recursively. Click a file to reveal it in Finder. Filter names applies to the current list. Totals and the map cover the full scan.
+
+## Scan scope
+
+The startup scan reads file metadata, respects macOS access controls and skips mounted drives, virtual device paths, virtual memory files and the alternate APFS data view. Unreadable entries are reported. The animation shows activity while the file count and byte total come from traversal. Stop cancels work without moving anything. Scans begin on demand.
+
+Without a custom folder, Cleanup checks user caches, logs and Downloads. Duplicates compares eligible local files across Desktop, Documents, Downloads, Pictures, Movies and Music after explicit activation. Missing or inaccessible locations may be skipped.
 
 ## Navigation
 

@@ -43,8 +43,8 @@ extension Pane {
     }
     var intro: String {
         switch self {
-        case .overview: "Choose a folder to see what takes up space. Open any part of the map to explore further."
-        case .largest: "See the 100 largest files across a folder and its subfolders, ranked by logical size."
+        case .overview: "Map the files and folders on your startup disk. Open any segment to explore what takes up space."
+        case .largest: "Find the 100 largest accessible files on your startup disk, ranked by logical size."
         case .cleanup: "Check for old caches, logs, temporary files and installers. You decide what goes to Trash."
         case .duplicates: "Compare local files byte by byte and inspect matching copies in Finder."
         }

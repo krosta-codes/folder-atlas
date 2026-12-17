@@ -45,6 +45,23 @@ import Darwin
         } catch {}
         print("PASS empty and missing folders")
 
+        let startup = root.appendingPathComponent("Startup", isDirectory: true)
+        for folder in ["Users/test", "Applications", "System/Library", "System/Volumes/Data/Users/test", "Volumes/SSD", "dev", "private/var/vm"] {
+            let at = startup.appendingPathComponent(folder, isDirectory: true)
+            try fm.createDirectory(at: at, withIntermediateDirectories: true)
+            try Data(count: 10).write(to: at.appendingPathComponent("item"))
+        }
+        let restricted = startup.appendingPathComponent("restricted", isDirectory: true)
+        try fm.createDirectory(at: restricted, withIntermediateDirectories: false)
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: restricted.path)
+        var updates = [ScanProgress]()
+        let summary = try measure(startup, systemScan: true, progress: { updates.append($0) })
+        try fm.setAttributes([.posixPermissions: 448], ofItemAtPath: restricted.path)
+        precondition(summary.files == 3 && summary.total == 30)
+        precondition(summary.unreadable == 1 || geteuid() == 0)
+        precondition(updates.first?.files == 1 && updates.last?.files == 3 && updates.last?.bytes == 30)
+        try fm.removeItem(at: startup)
+        print("PASS startup scan boundaries, unreadable directory and real progress totals")
         let nested = root.appendingPathComponent("nested")
         try fm.createDirectory(at: nested, withIntermediateDirectories: false)
         let hidden = nested.appendingPathComponent(".hidden")

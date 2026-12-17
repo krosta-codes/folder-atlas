@@ -11,6 +11,7 @@ import AppKit
 }
 
 @MainActor final class Model: ObservableObject {
+    @Published var progress = ScanProgress()
     @Published var trail: [URL] = []
     @Published var result: Report?
     @Published var error: String?
@@ -40,7 +41,14 @@ import AppKit
         trail = path
         result = nil
         error = nil
-        let work = Task.detached(priority: .userInitiated) { try measure(root) }
+        progress = ScanProgress()
+        let update: @Sendable (ScanProgress) -> Void = { [weak self] value in
+            Task { @MainActor in
+                guard let self, self.generation == id, self.job != nil else { return }
+                self.progress = value
+            }
+        }
+        let work = Task.detached(priority: .userInitiated) { try measure(root, progress: update) }
         job = work
         Task {
             let response = await work.result
@@ -53,6 +61,12 @@ import AppKit
             case .failure(let failure): error = failure is CancellationError ? "Scan stopped" : failure.localizedDescription
             }
         }
+    }
+
+    func scanMac() {
+        let selected = pane
+        scan([startupDisk])
+        pane = selected
     }
 
     func inspect(_ relative: String) {
@@ -108,25 +122,27 @@ struct Explorer: View {
                         Button { model.scan(model.trail) } label: { Label("Rescan", systemImage: "arrow.clockwise") }
                             .disabled(model.job != nil).keyboardShortcut("r")
                     }
-                    if !model.trail.isEmpty {
-                        Button(action: model.choose) { Label("Choose Folder…", systemImage: "folder.badge.plus") }
-                            .keyboardShortcut("o")
+                    if let root = model.trail.last, root.path != "/" {
+                        Button("Scan My Mac", action: model.scanMac).disabled(model.job != nil)
                     }
+                    Button(action: model.choose) { Label("Choose Folder…", systemImage: "folder.badge.plus") }
+                        .keyboardShortcut("o")
                 }.controlSize(.large).padding(.horizontal, 26).frame(height: 66)
                 ZStack {
                     Group {
                         if let report = model.result, let root = model.trail.last {
                             dashboard(report, root)
                         } else if let job = model.job {
-                            VStack(spacing: 18) {
-                                ProgressView().controlSize(.large)
-                                Text(model.trail.last?.lastPathComponent ?? "").font(.title2.bold())
-                                Text("Measuring files and folders…").foregroundStyle(.secondary)
-                                Button("Stop") { job.cancel() }.keyboardShortcut(.cancelAction)
-                            }
+                            ScanView(pane: model.pane, title: model.trail.last?.path == "/" ? "Scanning your Mac" : "Measuring folder",
+                                     progress: model.progress) { job.cancel() }
+                        } else if model.pane == .cleanup || model.pane == .duplicates {
+                            ReviewPane(root: startupDisk, duplicates: model.pane == .duplicates,
+                                       state: model.pane == .duplicates ? model.duplicates : model.cleanup) {
+                                model.duplicates = ReviewState()
+                            }.padding(24)
                         } else {
-                            AtlasIntro(pane: model.pane, message: model.error, label: "Choose Folder", action: model.choose)
-                                .padding(.bottom, 42).keyboardShortcut("o")
+                            AtlasIntro(pane: model.pane, message: model.error, label: "Scan My Mac", action: model.scanMac)
+                                .padding(.bottom, 42)
                         }
                     }.id(model.pane)
                         .transition(motion == nil ? .identity : .opacity.combined(with: .offset(y: 9)))
@@ -155,8 +171,8 @@ struct Explorer: View {
         VStack(alignment: .leading, spacing: 15) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(root.lastPathComponent).font(.title.bold()).lineLimit(1)
-                    Text(root.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
+                    Text(root.path == "/" ? "My Mac" : root.lastPathComponent).font(.title.bold()).lineLimit(1)
+                    Text(root.path == "/" ? "Startup disk · accessible files" : root.path).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary)
                 }
                 Spacer()
                 VStack(alignment: .trailing) {
@@ -222,6 +238,10 @@ struct Explorer: View {
         Divider()
         VStack(alignment: .leading, spacing: 3) {
             Text("\(visible.count) shown\(model.largest ? " of top 100" : "") · Single volume · \(report.skipped) entries skipped · \(report.hardLinks) repeat hard links excluded")
+            if report.unreadable > 0 {
+                Text("\(report.unreadable) entries could not be read. Some folders may need additional access.")
+                    .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            }
             if disk { Text("Allocated sizes can include shared blocks. Unknown sizes: \(report.unknownAllocated).") }
         }.font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(12)
         }.atlasPanel()

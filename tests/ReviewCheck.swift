@@ -26,6 +26,19 @@ import Foundation
         let matches = try review(root, duplicates: true)
         precondition(matches.groups == 1 && Set(matches.items.map(\.url)) == [old, current])
         precondition(matches.items.allSatisfy { $0.ticket == nil })
+        let docs = try file("Documents/pair.txt", "identical")
+        let download = try file("Downloads/pair.txt", "identical")
+        _ = try file("Library/Caches/atlas/item.cache", "cache")
+        _ = try file("Library/Logs/archive.log", "log")
+        _ = try file("Downloads/archive.dmg", "image")
+        let automatic = try reviewFolders(reviewLocations(home: root, duplicates: false), duplicates: false)
+        precondition(automatic.items.count == 3)
+        var updates = [ScanProgress]()
+        let pairs = try reviewFolders(reviewLocations(home: root, duplicates: true), duplicates: true,
+                                      progress: { updates.append($0) })
+        precondition(Set(pairs.items.map(\.url)) == [docs, download] && pairs.skipped == 4)
+        precondition(updates.last?.files == pairs.checked)
+        print("PASS automatic cleanup, duplicate grouping across roots and missing locations")
         try Data("changed".utf8).write(to: old)
         do {
             _ = try validatedTrashMove(ticket) { _ in fatalError("Accepted a changed file") }

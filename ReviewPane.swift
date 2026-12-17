@@ -2,6 +2,7 @@ import SwiftUI
 import AppKit
 
 @MainActor final class ReviewState: ObservableObject {
+    @Published var progress = ScanProgress()
     @Published var report: ReviewReport?
     @Published var job: Task<ReviewReport, Error>?
     @Published var hidden = Set<URL>()
@@ -14,7 +15,11 @@ import AppKit
         guard job == nil else { return }
         report = nil
         message = nil
-        let work = Task.detached(priority: .utility) { try review(root, duplicates: duplicates) }
+        progress = ScanProgress()
+        let update: @Sendable (ScanProgress) -> Void = { [weak self] value in
+            Task { @MainActor in self?.progress = value }
+        }
+        let work = Task.detached(priority: .utility) { try review(root, duplicates: duplicates, progress: update) }
         job = work
         Task {
             defer { job = nil }
@@ -31,6 +36,11 @@ struct ReviewPane: View {
     @ObservedObject var state: ReviewState
     let moved: () -> Void
 
+    private var scopeDescription: String? {
+        guard root.path == "/" else { return nil }
+        return duplicates ? "Compare local files in Desktop, Documents, Downloads, Pictures, Movies and Music."
+            : "Review older files in your caches, logs and Downloads. You choose what goes to Trash."
+    }
     var body: some View {
         VStack(spacing: 0) {
             if let report = state.report {
@@ -38,11 +48,11 @@ struct ReviewPane: View {
             } else {
                 Spacer()
                 if let job = state.job {
-                    ProgressView().padding()
-                    Text(duplicates ? "Comparing local files…" : "Checking file ages and locations…")
-                    Button("Stop") { job.cancel() }.keyboardShortcut(.cancelAction).padding()
+                    ScanView(pane: duplicates ? .duplicates : .cleanup,
+                             title: duplicates ? "Finding duplicates" : "Checking older files",
+                             progress: state.progress) { job.cancel() }
                 } else {
-                    AtlasIntro(pane: duplicates ? .duplicates : .cleanup, message: state.message,
+                    AtlasIntro(pane: duplicates ? .duplicates : .cleanup, message: state.message ?? scopeDescription,
                                label: duplicates ? "Compare Files" : "Find Candidates") {
                         state.run(root, duplicates: duplicates)
                     }

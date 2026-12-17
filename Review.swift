@@ -15,28 +15,62 @@ struct ReviewReport: Sendable {
     var groups = 0
 }
 
-func review(_ root: URL, duplicates: Bool) throws -> ReviewReport {
-    guard reviewAllowed(root) else { throw ReviewError.location }
+func reviewLocations(home: URL, duplicates: Bool) -> [URL] {
+    let names = duplicates ? ["Desktop", "Documents", "Downloads", "Pictures", "Movies", "Music"]
+                           : ["Library/Caches", "Library/Logs", "Downloads"]
+    return names.map { home.appendingPathComponent($0, isDirectory: true) }
+}
+
+func review(_ root: URL, duplicates: Bool, progress: ((ScanProgress) -> Void)? = nil) throws -> ReviewReport {
+    let roots = root.path == "/" ? reviewLocations(home: FileManager.default.homeDirectoryForCurrentUser, duplicates: duplicates) : [root]
+    return try reviewFolders(roots, duplicates: duplicates, progress: progress)
+}
+
+func reviewFolders(_ roots: [URL], duplicates: Bool, progress: ((ScanProgress) -> Void)? = nil) throws -> ReviewReport {
+    var bytes: Int64 = 0
+    var next = ContinuousClock.now
+    var completed = 0
     let now = Date()
     var result = ReviewReport()
     var sizes = [URL: Int64]()
-    let scan = try measure(root, include: reviewAllowed, visitFile: { url, info in
-        guard info.st_nlink == 1, info.st_uid == geteuid(), info.st_size > 0,
-              info.st_flags & UInt32(SF_DATALESS) == 0 else {
+    for root in roots {
+        guard reviewAllowed(root) else { throw ReviewError.location }
+        try Task.checkCancellation()
+        var info = stat()
+        guard fstatat(AT_FDCWD, root.path, &info, AT_SYMLINK_NOFOLLOW_ANY) == 0,
+              info.st_mode & S_IFMT == S_IFDIR, info.st_flags & UInt32(SF_DATALESS) == 0 else {
             result.skipped += 1
-            return
+            continue
         }
-        result.checked += 1
-        if duplicates {
-            sizes[url] = info.st_size
-        } else {
-            let modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec))
-            guard let reason = cleanupReason(url, modified: modified, now: now) else { return }
-            result.items.append(Finding(url: url, bytes: info.st_size, reason: reason,
-                                        ticket: TrashTicket(url: url, info: info)))
-        }
-    })
-    result.skipped += scan.skipped + scan.hardLinks
+        do {
+            let scan = try measure(root, include: reviewAllowed, visitFile: { url, info in
+                guard info.st_nlink == 1, info.st_uid == geteuid(), info.st_size > 0,
+                      info.st_flags & UInt32(SF_DATALESS) == 0 else {
+                    result.skipped += 1
+                    return
+                }
+                result.checked += 1
+                bytes += info.st_size
+                if let progress, ContinuousClock.now >= next {
+                    next = ContinuousClock.now.advanced(by: .milliseconds(160))
+                    progress(ScanProgress(files: result.checked, bytes: bytes, location: root.lastPathComponent))
+                }
+                if duplicates {
+                    sizes[url] = info.st_size
+                } else {
+                    let modified = Date(timeIntervalSince1970: Double(info.st_mtimespec.tv_sec))
+                    guard let reason = cleanupReason(url, modified: modified, now: now) else { return }
+                    result.items.append(Finding(url: url, bytes: info.st_size, reason: reason,
+                                                ticket: TrashTicket(url: url, info: info)))
+                }
+            })
+            result.skipped += scan.skipped + scan.hardLinks
+            completed += 1
+        } catch is CancellationError { throw CancellationError() }
+        catch { result.skipped += 1 }
+    }
+    guard completed > 0 else { throw ReviewError.location }
+    progress?(ScanProgress(files: result.checked, bytes: bytes, location: duplicates ? "Comparing file contents" : "Sorting candidates"))
     if duplicates {
         let groups = try findDuplicates(Array(sizes.keys)).filter { $0.count > 1 }.sorted {
             let a = sizes[$0[0], default: 0], b = sizes[$1[0], default: 0]

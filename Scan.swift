@@ -9,7 +9,27 @@ struct Entry: Identifiable, Sendable {
     var id: URL { url }
 }
 
+struct ScanProgress: Sendable {
+    var files = 0
+    var bytes: Int64 = 0
+    var location = "Preparing…"
+    var unreadable = 0
+}
+
+let startupDisk = URL(fileURLWithPath: "/", isDirectory: true)
+
+// Mount trees, virtual devices and the second view of APFS data are outside this scan.
+func skipSystemBranch(parent: String, name: String) -> Bool {
+    switch parent {
+    case "/": return ["Volumes", "dev", "net", "home", "Network", ".vol", "cores"].contains(name)
+    case "/System": return name == "Volumes"
+    case "/private/var": return name == "vm"
+    default: return false
+    }
+}
+
 struct Report: Sendable {
+    var unreadable = 0
     var rows: [Entry] = []
     var skipped = 0
     var files = 0
@@ -50,12 +70,23 @@ struct DirectoryScope {
     }
 }
 
-func measure(_ root: URL, include: ((URL) -> Bool)? = nil,
+func measure(_ root: URL, systemScan: Bool = false,
+             progress: ((ScanProgress) -> Void)? = nil, include: ((URL) -> Bool)? = nil,
              visitFile: ((URL, stat) throws -> Void)? = nil, didMeasure: ((Int) -> Void)? = nil) throws -> Report {
     var scope = DirectoryScope()
     try Task.checkCancellation()
     guard root.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
     var report = Report()
+    let system = systemScan || ["/", "/System", "/private", "/private/var"].contains(root.path)
+    var live = ScanProgress()
+    var next = ContinuousClock.now
+    func publish(_ url: URL, force: Bool = false) {
+        guard let progress, force || ContinuousClock.now >= next else { return }
+        next = ContinuousClock.now.advanced(by: .milliseconds(160))
+        live.location = url.path == "/" ? "Startup disk" : url.lastPathComponent
+        live.unreadable = report.unreadable
+        progress(live)
+    }
     var linked = Set<FileIdentity>()
 
     func visit(_ directory: UnsafeMutablePointer<DIR>, at url: URL, rowIndex: Int?) throws {
@@ -63,6 +94,7 @@ func measure(_ root: URL, include: ((URL) -> Bool)? = nil,
         let fd = dirfd(directory)
         var current = stat()
         guard fstat(fd, &current) == 0 else {
+            report.unreadable += 1
             if rowIndex == nil { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
             report.skipped += 1
             return
@@ -71,12 +103,14 @@ func measure(_ root: URL, include: ((URL) -> Bool)? = nil,
             report.skipped += 1
             return
         }
+        let branch = system ? String(url.path.dropFirst(systemScan ? root.path.count : 0)) : ""
+        let parent = branch.isEmpty ? "/" : branch
         var names: [String] = []
         while true {
             try Task.checkCancellation()
             errno = 0
             guard let item = readdir(directory) else {
-                if errno != 0 { report.skipped += 1 }
+                if errno != 0 { report.skipped += 1; report.unreadable += 1 }
                 break
             }
             let name = withUnsafeBytes(of: item.pointee.d_name) {
@@ -89,14 +123,23 @@ func measure(_ root: URL, include: ((URL) -> Bool)? = nil,
         // Stable traversal assigns shared inodes to the same row on every scan.
         for name in names.sorted() {
             try Task.checkCancellation()
+            if system && skipSystemBranch(parent: parent, name: name) {
+                report.skipped += 1
+                continue
+            }
             var info = stat()
             guard fstatat(fd, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else {
+                report.unreadable += 1
                 report.skipped += 1
                 continue
             }
             let kind = info.st_mode & S_IFMT
             let folder = kind == S_IFDIR
             guard folder || kind == S_IFREG else { report.skipped += 1; continue }
+            if folder && (info.st_dev != current.st_dev || (system && info.st_flags & UInt32(SF_DATALESS) != 0)) {
+                report.skipped += 1
+                continue
+            }
             let child = url.appendingPathComponent(name, isDirectory: folder)
             if let include, !include(child) {
                 report.skipped += 1
@@ -106,6 +149,7 @@ func measure(_ root: URL, include: ((URL) -> Bool)? = nil,
             if rowIndex == nil { report.rows.append(Entry(url: child, folder: folder)) }
             if folder {
                 guard let next = try? openDirectory(fd, name) else {
+                    report.unreadable += 1
                     report.skipped += 1
                     continue
                 }
@@ -124,6 +168,9 @@ func measure(_ root: URL, include: ((URL) -> Bool)? = nil,
             report.rows[index].bytes += bytes
             report.rows[index].allocated += allocated
             report.files += 1
+            live.files += 1
+            live.bytes += bytes
+            if live.files == 1 || live.files % 64 == 0 { publish(url) }
             try visitFile?(child, info)
             didMeasure?(report.files)
             let file = Entry(url: child, folder: false, bytes: bytes, allocated: allocated)
@@ -139,5 +186,6 @@ func measure(_ root: URL, include: ((URL) -> Bool)? = nil,
     try visit(openDirectory(AT_FDCWD, root.path), at: root, rowIndex: nil)
     report.rows.sort(by: precedes)
     try Task.checkCancellation()
+    publish(root, force: true)
     return report
 }
