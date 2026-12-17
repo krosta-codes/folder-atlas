@@ -1,6 +1,5 @@
 import SwiftUI
 import AppKit
-import FoundationModels
 
 enum Tool: String, CaseIterable, Identifiable {
     case smart = "Smart Scan", bubbles = "Space Map", similar = "Similar Photos"
@@ -160,17 +159,10 @@ struct ActivityPane: View {
     func ask(_ facts: String) {
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !running else { return }
-        if #available(macOS 26, *), SystemLanguageModel.default.isAvailable {
-            running = true
-            Task {
-                defer { running = false }
-                do {
-                    let session = LanguageModelSession(instructions: "You explain Folder Atlas storage summaries. Never suggest Terminal commands, removing system files or irreversible actions. You cannot see file names or perform any action. Keep it brief. Supported tabs: Overview, Largest files, Cleanup, Duplicates, Space Map, Activity.")
-                    response = try await session.respond(to: "Summary: " + facts + "\nQuestion: " + String(text.prefix(800))).content
-                } catch { response = "The on-device model could not answer. Try the shortcuts below." }
-            }
-        } else {
-            response = "On-device generation is unavailable. " + facts + " Start with Largest files, then use Cleanup to inspect older items individually."
+        running = true
+        Task {
+            defer { running = false }
+            response = await Guide.answer(question: String(text.prefix(800)), facts: facts)
         }
     }
 }
@@ -182,7 +174,7 @@ struct AssistantPane: View {
         let facts = model.result.map { "\($0.files) files · \($0.total.formatted(.byteCount(style: .file))) · \($0.unreadable) unreadable entries." } ?? "No storage scan yet."
         VStack(alignment: .leading, spacing: 16) {
             Label("Storage assistant", systemImage: "sparkles").font(.title.bold())
-            Text("Uses Apple’s on-device model when available. Receives your question and scan totals. It cannot change files.")
+            Text("Provider: \(Guide.providerLabel). Ask shares your question and scan totals with this provider. The assistant cannot change files.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text(facts).font(.headline)
             ScrollView {

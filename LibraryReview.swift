@@ -137,6 +137,30 @@ func reviewLibrary(kind: String, home: URL) throws -> LibrarySummary {
 
 @MainActor private final class LibraryState: ObservableObject {
     @Published var task: Task<LibrarySummary, Error>?
+    @Published var selected: LibraryArea?
+    @Published var feedback: String?
+    func chooseCloudCopy() {
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = false
+        picker.allowsMultipleSelection = false
+        picker.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
+        picker.prompt = "Review Local Copy"
+        guard picker.runModal() == .OK, let url = picker.url else { return }
+        guard let copy = CloudCopy(url) else {
+            feedback = "Choose a fully uploaded, downloaded iCloud Drive file with no pending transfers or conflicts."
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Remove this local download?"
+        alert.informativeText = url.path + "\n\nThe file stays in iCloud Drive. You may need a connection to download it again."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Remove Download")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        do {
+            try copy.offload()
+            feedback = "Requested local removal. Rescan to update totals."
+        } catch { feedback = "Could not remove the download. Check iCloud status in Finder." }
+    }
     @Published var summary: LibrarySummary?
     @Published var issue: String?
     func scan(_ kind: String) {
@@ -183,6 +207,9 @@ private struct LibraryContent: View {
                 ProgressView(value: Double(area.bytes), total: Double(max(1,total))).tint(style.3)
                 Text("\(area.files.formatted()) files").font(.caption).foregroundStyle(.secondary)
             }
+            if allowsTargetedReview(kind: kind, root: area.url) {
+                Button("Review…") { model.selected = area }
+            }
             Button {
                 guard localMetadata(area.url) != nil else { return }
                 NSWorkspace.shared.activateFileViewerSelecting([area.url])
@@ -205,6 +232,10 @@ private struct LibraryContent: View {
                 }
             }
             Text(style.2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if kind == "cloud" {
+                Button("Review iCloud Download…") { model.chooseCloudCopy() }.disabled(model.task != nil)
+                if let feedback = model.feedback { Text(feedback).foregroundStyle(.secondary) }
+            }
             Divider()
             if let report = model.summary {
                 HStack {
@@ -229,8 +260,11 @@ private struct LibraryContent: View {
                 }.frame(maxWidth: .infinity)
                 Spacer()
             }
-            Label("Metadata only. No file contents are opened or changed.", systemImage: "lock.shield")
+            Label("Scans use metadata only. Review actions require confirmation.", systemImage: "lock.shield")
                 .font(.callout).foregroundStyle(.secondary)
         }.padding(24).onDisappear { model.task?.cancel() }
+        .sheet(item: $model.selected, onDismiss: { model.scan(kind) }) { area in
+            TargetedPane(kind: kind, root: area.url)
+        }
     }
 }

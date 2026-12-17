@@ -38,7 +38,7 @@ struct ReviewPane: View {
     let root: URL
     let duplicates: Bool
     @ObservedObject var state: ReviewState
-    let moved: () -> Void
+    let moved: (URL) -> Void
 
     private var scopeDescription: String? {
         guard root.path == "/" else { return nil }
@@ -87,7 +87,7 @@ struct ReviewPane: View {
                             Records().record(ActivityRecord("Moved to Trash", 1, item.bytes))
                             state.message = nil
                             state.report?.items.removeAll { $0.url == item.url }
-                            moved()
+                            moved(item.url)
                         } catch { state.message = error.localizedDescription }
                     }
                 }

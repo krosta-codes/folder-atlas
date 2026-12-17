@@ -16,6 +16,7 @@ enum SettingsPage: String, CaseIterable {
 @MainActor final class Preferences: ObservableObject {
     @Published var page = SettingsPage.general
     @Published var result: UpdateResult?
+    @Published var checking = false
     @Published var notice: String?
     let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
     let source = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Projects/apps/FolderAtlas", isDirectory: true)
@@ -23,7 +24,21 @@ enum SettingsPage: String, CaseIterable {
 
     func check(busy: Bool, manual: Bool) {
         if !manual && (busy || defaults.object(forKey: "updateCheck") as? Bool == false) { return }
-        let answer = UpdateResult.check(installed: installed, checkout: source, busy: busy)
+        guard !checking else { return }
+        if busy { result = .deferred; return }
+        if Releases.configured {
+            checking = true
+            Task {
+                let answer = await Releases.check(installed: installed)
+                checking = false
+                finish(answer, manual: manual)
+            }
+        } else {
+            finish(UpdateResult.check(installed: installed, checkout: source, busy: false), manual: manual)
+        }
+    }
+
+    private func finish(_ answer: UpdateResult, manual: Bool) {
         result = answer
         guard answer != .deferred && answer != .unavailable else { return }
         defaults.set(Date.now.timeIntervalSince1970, forKey: "lastSuccessfulCheck")
@@ -117,9 +132,9 @@ struct AtlasSettings: View {
                 case .updates:
                     Section("Folder Atlas") {
                         LabeledContent("Installed", value: preferences.installed)
-                        LabeledContent("Channel", value: "Local build")
+                        LabeledContent("Channel", value: Releases.configured ? "GitHub Releases" : "Local build")
                         Toggle("Check automatically each day", isOn: $automatic)
-                        Text("Compares the installed app with VERSION in your local checkout. No release server is connected.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        Text(Releases.configured ? "Checks the configured GitHub release repository. New versions open for review." : "Compares the installed app with VERSION in your local checkout. No release server is connected.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     Section {
                         HStack {
@@ -132,9 +147,19 @@ struct AtlasSettings: View {
                                 Text(Date(timeIntervalSince1970: lastCheck).formatted(date: .abbreviated, time: .shortened)).help("Last successful check")
                             }
                         }
-                        if let result = preferences.result {
-                            Text(result.message).fixedSize(horizontal: false, vertical: true)
-                            if case .newer = result {
+                        if preferences.checking { ProgressView("Checking releases…") }
+                        else if let result = preferences.result {
+                            if Releases.configured {
+                                switch result {
+                                case .unavailable: Text("Unable to verify a release.")
+                                case .current: Text("You have the current release.")
+                                case .ahead: Text("This build is newer than the latest release.")
+                                case .deferred: Text(result.message)
+                                case .newer(let version):
+                                    if let page = Releases.page(version: version) { Link("Review version " + version, destination: page) }
+                                }
+                            } else { Text(result.message).fixedSize(horizontal: false, vertical: true) }
+                            if !Releases.configured, case .newer = result {
                                 Button("Show Update Script in Finder") {
                                     NSWorkspace.shared.activateFileViewerSelecting([preferences.source.appendingPathComponent("update.sh")])
                                 }

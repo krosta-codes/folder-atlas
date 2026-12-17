@@ -84,6 +84,13 @@ import AppKit
     }
     var busy: Bool { smartJob != nil || job != nil || cleanup.job != nil || duplicates.job != nil }
     @Published var query = ""
+    func cleanupMoved(_ url: URL) {
+        stale = result != nil
+        if duplicates.report?.items.contains(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) == true {
+            duplicates = ReviewState()
+        }
+    }
+
     @Published var stale = false
     var cleanup = ReviewState()
     var duplicates = ReviewState()
@@ -213,9 +220,7 @@ struct Explorer: View {
                                      progress: model.progress) { job.cancel() }
                         } else if model.pane == .cleanup || model.pane == .duplicates {
                             ReviewPane(root: startupDisk, duplicates: model.pane == .duplicates,
-                                       state: model.pane == .duplicates ? model.duplicates : model.cleanup) {
-                                model.duplicates = ReviewState()
-                            }.padding(24)
+                                       state: model.pane == .duplicates ? model.duplicates : model.cleanup, moved: model.cleanupMoved).padding(24)
                         } else {
                             AtlasIntro(pane: model.pane, message: model.error, label: "Scan My Mac", action: model.scanMac)
                                 .padding(.bottom, 42)
@@ -271,15 +276,13 @@ struct Explorer: View {
                 StorageMap(rows: rows, allocated: disk, open: open).frame(height: 60)
             }
         }.padding(18).atlasPanel()
-        if model.stale && model.pane != .cleanup {
+        if model.stale && (model.pane == .overview || model.largest) {
             Spacer()
             Text("Files changed since the scan. Rescan to update this view.")
             Button("Rescan") { model.scan(model.trail) }
             Spacer()
         } else if model.pane == .duplicates || model.pane == .cleanup {
-            ReviewPane(root: root, duplicates: model.pane == .duplicates, state: model.pane == .duplicates ? model.duplicates : model.cleanup) {
-                model.stale = true
-            }
+            ReviewPane(root: root, duplicates: model.pane == .duplicates, state: model.pane == .duplicates ? model.duplicates : model.cleanup, moved: model.cleanupMoved)
         } else {
         VStack(spacing: 0) {
             HStack {
