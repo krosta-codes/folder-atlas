@@ -43,16 +43,20 @@ private func memoryBytes() -> Int64? {
     return (Int64(info.active_count) + Int64(info.wire_count) + Int64(info.compressor_page_count)) * Int64(getpagesize())
 }
 
-private func batteryText() -> String {
+private func batteryText() -> (String, String) {
     guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
-          let sources = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] else { return "Unavailable" }
+          let sources = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] else { return ("Unavailable", "Power information") }
     for source in sources {
         guard let data = IOPSGetPowerSourceDescription(snapshot, source)?.takeUnretainedValue() as? [String: Any],
               data["Type"] as? String == "InternalBattery",
               let now = data["Current Capacity"] as? Int, let max = data["Max Capacity"] as? Int, max > 0 else { continue }
-        return "\(100 * now / max)%" + ((data["Is Charging"] as? Bool == true) ? " · Charging" : "")
+        let charging = data["Is Charging"] as? Bool == true
+        let connected = data["Power Source State"] as? String == "AC Power"
+        let mode = charging ? "Charging" : connected ? "Power adapter" : "On battery"
+        return ("\(100 * now / max)%", mode)
     }
-    return "No battery"
+    return ("No battery", "Desktop power")
+
 }
 
 private func transfer() -> [String: UInt64] {
@@ -132,7 +136,8 @@ private func atlasSize(_ bytes: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 }
 
-@MainActor private final class HealthModel: ObservableObject {
+@MainActor final class HealthModel: ObservableObject {
+    @Published var snapshot = MonitorSnapshot()
     @Published var cpu = "Sampling…"
     @Published var ram = "Sampling…"
     @Published var battery = "Sampling…"
@@ -147,20 +152,35 @@ private func atlasSize(_ bytes: Int64) -> String {
     func observe() async {
         var ticks: HealthTicks?, traffic: [String: UInt64] = [:], previous = 0.0
         var cycle = 0
+        snapshot = MonitorSnapshot()
         while !Task.isCancelled {
             let time = ProcessInfo.processInfo.systemUptime
             let current = cpuTicks(), counters = transfer()
+            var sample = snapshot
             if let ticks {
-                cpu = current?.percent(since: ticks).map { String(format: "%.0f%%", $0) } ?? "Unavailable"
-                network = atlasRate(counters, since: traffic, seconds: time - previous).map { atlasSize($0) + "/s" } ?? "Unavailable"
+                let usage = current?.percent(since: ticks)
+                cpu = usage.map { String(format: "%.0f%%", $0) } ?? "Unavailable"
+                sample.cpu = cpu
+                if let usage { sample.remember(usage) }
+                let seconds = time - previous
+                network = atlasRate(counters, since: traffic, seconds: seconds).map { atlasSize($0) + "/s" } ?? "Unavailable"
+                sample.incoming = MonitorSnapshot.rate(".in", counters, traffic, seconds)
+                sample.outgoing = MonitorSnapshot.rate(".out", counters, traffic, seconds)
             }
-            ram = memoryBytes().map(atlasSize) ?? "Unavailable"
-            if cycle % 10 == 0 {
-                battery = batteryText()
+            sample.memory = memoryBytes()
+            ram = sample.memory.map(atlasSize) ?? "Unavailable"
+            if cycle % 4 == 0 {
+                let level = batteryText()
+                battery = level.0 + (level.1 == "Charging" ? " · Charging" : "")
+                sample.battery = level.0
+                sample.power = level.1
                 let root = URL(fileURLWithPath: "/", isDirectory: true)
-                disk = (try? root.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity)
-                    .map { atlasSize(Int64($0)) } ?? "Unavailable"
+                let space = try? root.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeTotalCapacityKey])
+                sample.free = space?.volumeAvailableCapacity.map(Int64.init)
+                sample.capacity = space?.volumeTotalCapacity.map(Int64.init)
+                disk = sample.free.map(atlasSize) ?? "Unavailable"
             }
+            snapshot = sample
             ticks = current
             previous = time
             traffic = counters
@@ -294,38 +314,3 @@ struct PerformancePane: View {
         } message: { Text("macOS will refresh preview plug-ins for your account. Open previews may briefly pause.") }
     }
 }
-
-#if !HEALTH_TEST
-struct AtlasMonitorMenu: View {
-    @ObservedObject var owner: Model
-    @ObservedObject var preferences: Preferences
-    @Environment(\.openSettings) private var openSettings
-    @StateObject private var model = HealthModel()
-    @Environment(\.openWindow) private var openWindow
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label("Folder Atlas", systemImage: "waveform.path.ecg").font(.headline)
-            ResourceTiles(model: model, compact: true)
-            Divider()
-            HStack {
-                Button("Smart Scan") { owner.tool = .smart; openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
-                Button("Storage alerts") { owner.tool = .automation; openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
-            }
-            HStack {
-                Button("Settings…") { openSettings() }
-                Button("Check for Updates…") {
-                    preferences.page = .updates
-                    preferences.check(busy: owner.busy, manual: true)
-                    openSettings()
-                }
-            }
-            HStack {
-                Button("Open Folder Atlas") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
-                Spacer()
-                Button("Quit") { NSApp.terminate(nil) }
-            }
-        }.padding(16).frame(width: 320)
-        .task { await model.observe() }
-    }
-}
-#endif

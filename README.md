@@ -21,7 +21,7 @@ The assistant works offline by default. AI_PROVIDER optionally selects a model. 
 
 ## Dock and menu bar
 
-Open Folder Atlas from Applications. The folder and gear icon in the menu bar opens resource readings and shortcuts to the main window, storage alerts, settings and updates. Closing the window keeps the monitor available. Choose Quit to exit. To hide it, turn off Show resource monitor in menu bar under Settings, General. This preference is on by default.
+Open Folder Atlas from Applications. The folder and gear icon opens a dashboard. The storage ring shows used capacity. CPU history, active memory, battery, network traffic, available protection checks and recent activity have their own cards. Hover to reveal shortcuts. Click a card to open its tool. The shield describes available checks and makes no live malware assessment. The Smart Scan shortcut opens the scan page. Use the bell for storage alerts and the gear for settings. Closing the window keeps the monitor available. Choose Quit to exit. To hide it, turn off Show resource monitor in menu bar under Settings, General. This preference is on by default.
 
 ## Automation and discovery
 
