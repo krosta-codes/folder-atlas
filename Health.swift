@@ -295,7 +295,11 @@ struct PerformancePane: View {
     }
 }
 
+#if !HEALTH_TEST
 struct AtlasMonitorMenu: View {
+    @ObservedObject var owner: Model
+    @ObservedObject var preferences: Preferences
+    @Environment(\.openSettings) private var openSettings
     @StateObject private var model = HealthModel()
     @Environment(\.openWindow) private var openWindow
     var body: some View {
@@ -303,6 +307,18 @@ struct AtlasMonitorMenu: View {
             Label("Folder Atlas", systemImage: "waveform.path.ecg").font(.headline)
             ResourceTiles(model: model, compact: true)
             Divider()
+            HStack {
+                Button("Smart Scan") { owner.tool = .smart; openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
+                Button("Storage alerts") { owner.tool = .automation; openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
+            }
+            HStack {
+                Button("Settings…") { openSettings() }
+                Button("Check for Updates…") {
+                    preferences.page = .updates
+                    preferences.check(busy: owner.busy, manual: true)
+                    openSettings()
+                }
+            }
             HStack {
                 Button("Open Folder Atlas") { openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
                 Spacer()
@@ -312,3 +328,4 @@ struct AtlasMonitorMenu: View {
         .task { await model.observe() }
     }
 }
+#endif

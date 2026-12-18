@@ -1,11 +1,40 @@
 import SwiftUI
 import Darwin
 
+struct ProviderFile: Identifiable, Sendable {
+    let url: URL
+    let bytes: Int64
+    let device: dev_t
+    let inode: ino_t
+    var id: URL { url }
+    var isLocal: Bool {
+        guard let current = localMetadata(url) else { return false }
+        return current.st_dev == device && current.st_ino == inode &&
+            current.st_mode & S_IFMT == S_IFREG && current.st_blocks > 0
+    }
+}
+
 struct LibraryArea: Identifiable, Sendable {
     let title: String
     let url: URL
     var files = 0
     var bytes: Int64 = 0
+    var largest: [ProviderFile] = []
+
+    mutating func recordLocal(_ file: URL, _ info: stat) {
+        let size = max(0, Int64(info.st_blocks)) * 512
+        guard size > 0, largest.count < 100 || size >= largest[99].bytes else { return }
+        let entry = ProviderFile(url: file, bytes: size, device: info.st_dev, inode: info.st_ino)
+        var low = 0, high = largest.count
+        while low < high {
+            let mid = (low + high) / 2
+            let other = largest[mid]
+            if other.bytes > size || (other.bytes == size && other.url.path < file.path) { low = mid + 1 }
+            else { high = mid }
+        }
+        largest.insert(entry, at: low)
+        if largest.count > 100 { largest.removeLast() }
+    }
     var id: URL { url }
 }
 
@@ -68,7 +97,8 @@ func reviewLibrary(kind: String, home: URL) throws -> LibrarySummary {
                     return child.pathComponents.dropLast().contains("Attachments")
                 }
                 return true
-            }, visitFile: { _, info in
+            }, visitFile: { file, info in
+                if kind == "cloud" { area.recordLocal(file, info) }
                 area.bytes += max(0, Int64(info.st_blocks)) * 512
                 area.files += 1
             })
@@ -127,7 +157,8 @@ func reviewLibrary(kind: String, home: URL) throws -> LibrarySummary {
         try collect("iCloud Drive", directory("Library/Mobile Documents/com~apple~CloudDocs"))
         for provider in try folders("Library/CloudStorage") {
             let name = provider.lastPathComponent.prefix { $0 != "-" && $0 != "@" }
-            try collect(name.isEmpty ? "Cloud provider" : String(name), provider)
+            let title = name == "GoogleDrive" ? "Google Drive" : name.isEmpty ? "Cloud provider" : String(name)
+            try collect(title, provider)
         }
     default: throw CocoaError(.fileReadUnsupportedScheme)
     }
@@ -137,6 +168,7 @@ func reviewLibrary(kind: String, home: URL) throws -> LibrarySummary {
 
 @MainActor private final class LibraryState: ObservableObject {
     @Published var task: Task<LibrarySummary, Error>?
+    @Published var cloud: LibraryArea?
     @Published var selected: LibraryArea?
     @Published var feedback: String?
     func chooseCloudCopy() {
@@ -207,7 +239,9 @@ private struct LibraryContent: View {
                 ProgressView(value: Double(area.bytes), total: Double(max(1,total))).tint(style.3)
                 Text("\(area.files.formatted()) files").font(.caption).foregroundStyle(.secondary)
             }
-            if allowsTargetedReview(kind: kind, root: area.url) {
+            if kind == "cloud" {
+                Button("Largest Files…") { model.cloud = area }.disabled(area.largest.isEmpty)
+            } else if allowsTargetedReview(kind: kind, root: area.url) {
                 Button("Review…") { model.selected = area }
             }
             Button {
@@ -263,8 +297,47 @@ private struct LibraryContent: View {
             Label("Scans use metadata only. Review actions require confirmation.", systemImage: "lock.shield")
                 .font(.callout).foregroundStyle(.secondary)
         }.padding(24).onDisappear { model.task?.cancel() }
+        .sheet(item: $model.cloud) { ProviderDrilldown(area: $0) }
         .sheet(item: $model.selected, onDismiss: { model.scan(kind) }) { area in
             TargetedPane(kind: kind, root: area.url)
         }
+    }
+}
+
+private struct ProviderDrilldown: View {
+    let area: LibraryArea
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var state = ProviderNotice()
+
+    private final class ProviderNotice: ObservableObject {
+        @Published var changed = false
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(area.title).font(.title.bold())
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Text("Up to 100 largest files by local allocation. In Finder, wait for sync to finish and use the provider’s online-only or remove download option if available. Moving a file to Trash can delete it across devices.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if state.changed { Text("File unavailable or replaced. Rescan to refresh.").foregroundStyle(.orange) }
+            List(area.largest) { file in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(file.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                        Text(String(file.url.path.dropFirst(area.url.path.count + 1)))
+                            .lineLimit(1).truncationMode(.middle).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(file.bytes.formatted(.byteCount(style: .file))).monospacedDigit()
+                    Button("Reveal in Finder") {
+                        guard file.isLocal else { state.changed = true; return }
+                        NSWorkspace.shared.activateFileViewerSelecting([file.url])
+                    }.buttonStyle(.bordered)
+                }.padding(.vertical, 4)
+            }.listStyle(.plain)
+        }.padding(24).frame(width: 650, height: 450)
     }
 }

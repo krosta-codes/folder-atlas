@@ -5,10 +5,14 @@ enum Tool: String, CaseIterable, Identifiable {
     case smart = "Smart Scan", bubbles = "Space Map", similar = "Similar Photos"
     case apps = "Applications", performance = "Performance", protection = "Protection"
     case browser = "Browser Privacy", mail = "Mail Attachments", models = "AI Models", cloud = "Cloud Storage"
+    case automation = "Automation", developer = "Developer", search = "Find Files"
     case activity = "Activity", assistant = "Assistant"
     var id: String { rawValue }
     var icon: String {
         switch self {
+        case .automation: "calendar.badge.clock"
+        case .developer: "hammer.fill"
+        case .search: "magnifyingglass"
         case .smart: "sparkle.magnifyingglass"
         case .bubbles: "circle.hexagongrid.fill"
         case .similar: "photo.on.rectangle.angled"
@@ -30,6 +34,13 @@ struct ToolPane: View {
     @ObservedObject var model: Model
     @ViewBuilder var body: some View {
         switch tool {
+        case .automation: AutomationPane(model: model)
+        case .search: SearchPane(draft: $model.searchDraft)
+        case .developer: DeveloperPane(reviewCaches: { url in
+            model.tool = nil
+            model.scan([url])
+            model.pane = .cleanup
+        })
         case .smart: SmartPane(model: model)
         case .apps: ApplicationsPane()
         case .performance: PerformancePane()
@@ -78,6 +89,11 @@ struct SmartPane: View {
                     if model.stale { Text("Files have changed. Storage and duplicate totals reflect the last scan.").foregroundStyle(.orange) }
                     Label("Scan complete", systemImage: "checkmark.circle.fill").font(.title.bold()).foregroundStyle(.mint)
                     Text("\(scan.storage.files.formatted()) files measured · \(scan.storage.unreadable) unreadable entries").foregroundStyle(.secondary)
+                    if let suggestion = Records().recommend(model.cleanup.report) {
+                        Button { model.tool = nil; model.pane = .cleanup } label: {
+                            Label(suggestion, systemImage: "lightbulb.fill").foregroundStyle(.yellow)
+                        }.buttonStyle(.plain)
+                    }
                     row("Storage", "internaldrive", scan.storage.total.formatted(.byteCount(style: .file))) { model.tool = nil; model.pane = .overview }
                     row("Largest files", "chart.bar.fill", "\(scan.storage.largest.count) ranked") { model.tool = nil; model.pane = .largest }
                     row("Cleanup", "sparkles", model.cleanup.report.map { let count = $0.visibleItems(ignoring: Records().ignored).count; return "\(count) \(count == 1 ? "candidate" : "candidates")" } ?? "Review unavailable") { model.tool = nil; model.pane = .cleanup }
@@ -125,9 +141,10 @@ struct ActivityPane: View {
         let records = (try? JSONDecoder().decode([ActivityRecord].self, from: data)) ?? []
         VStack(alignment: .leading, spacing: 15) {
             Toggle("Keep the last 100 activity summaries on this Mac", isOn: $save)
-            Text("Only dates, task names, counts and logical sizes are stored.").foregroundStyle(.secondary)
+            Text("Saves dates, counts, sizes and cleanup category preferences. Clear history resets recommendations.").foregroundStyle(.secondary)
             let disks = records.filter { $0.kind == "Startup disk" }
             if disks.count >= 2 {
+                DiskTrend(records: disks)
                 let delta = disks[0].bytes - disks[1].bytes
                 Text("Since previous disk scan  " + (delta >= 0 ? "+" : "") + delta.formatted(.byteCount(style: .file))).font(.headline)
             }
@@ -187,6 +204,10 @@ struct AssistantPane: View {
                 Button(guide.running ? "Thinking…" : "Ask") { guide.ask(facts) }.disabled(guide.running || guide.prompt.isEmpty)
             }
             HStack {
+                Button("Find files locally") {
+                    model.searchDraft = guide.prompt
+                    model.tool = .search
+                }.help("Use your question as a local file search without sending it to the assistant provider")
                 Button("Smart Scan") { model.tool = .smart }
                 Button("Largest files") { model.tool = nil; model.pane = .largest }
                 Button("Cleanup") { model.tool = nil; model.pane = .cleanup }

@@ -1,6 +1,15 @@
 import Foundation
 import Darwin
 
+// Reuse sorted directory listings with subsecond timestamps. Always reopen directories and
+// restat each child, since a file edit need not touch the parent timestamp.
+private let recentNames: NSCache<NSString, NSArray> = {
+    let cache = NSCache<NSString, NSArray>()
+    cache.totalCostLimit = 24000000
+    cache.countLimit = 24000
+    return cache
+}()
+
 struct Entry: Identifiable, Sendable {
     let url: URL
     let folder: Bool
@@ -106,22 +115,34 @@ func measure(_ root: URL, systemScan: Bool = false,
         let branch = system ? String(url.path.dropFirst(systemScan ? root.path.count : 0)) : ""
         let parent = branch.isEmpty ? "/" : branch
         var names: [String] = []
-        while true {
-            try Task.checkCancellation()
-            errno = 0
-            guard let item = readdir(directory) else {
-                if errno != 0 { report.skipped += 1; report.unreadable += 1 }
-                break
+        let key = "\(current.st_dev):\(current.st_ino):\(current.st_gen):\(current.st_mtimespec.tv_sec):\(current.st_mtimespec.tv_nsec):\(current.st_ctimespec.tv_sec):\(current.st_ctimespec.tv_nsec)" as NSString
+        let cacheable = include == nil && visitFile == nil && current.st_mtimespec.tv_nsec != 0 && current.st_ctimespec.tv_nsec != 0
+        if cacheable, let cached = recentNames.object(forKey: key) as? [String] {
+            names = cached
+        } else {
+            let failures = report.skipped
+            while true {
+                try Task.checkCancellation()
+                errno = 0
+                guard let item = readdir(directory) else {
+                    if errno != 0 { report.skipped += 1; report.unreadable += 1 }
+                    break
+                }
+                let name = withUnsafeBytes(of: item.pointee.d_name) {
+                    String(validating: $0.prefix(Int(item.pointee.d_namlen)), as: UTF8.self)
+                }
+                guard let name else { report.skipped += 1; continue }
+                if name != "." && name != ".." { names.append(name) }
             }
-            let name = withUnsafeBytes(of: item.pointee.d_name) {
-                String(validating: $0.prefix(Int(item.pointee.d_namlen)), as: UTF8.self)
+
+            names.sort()
+            if cacheable && report.skipped == failures && names.count > 6 && names.count < 8192 {
+                recentNames.setObject(names as NSArray, forKey: key, cost: names.reduce(0) { $0 + 80 + $1.utf8.count })
             }
-            guard let name else { report.skipped += 1; continue }
-            if name != "." && name != ".." { names.append(name) }
         }
 
         // Stable traversal assigns shared inodes to the same row on every scan.
-        for name in names.sorted() {
+        for name in names {
             try Task.checkCancellation()
             if system && skipSystemBranch(parent: parent, name: name) {
                 report.skipped += 1

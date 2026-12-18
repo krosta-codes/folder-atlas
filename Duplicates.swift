@@ -2,6 +2,12 @@ import Foundation
 import Darwin
 import CryptoKit
 
+private let comparedHashes: NSCache<NSString, NSData> = {
+    let cache = NSCache<NSString, NSData>()
+    cache.countLimit = 50000
+    return cache
+}()
+
 private struct Candidate {
     let url: URL
     let snapshot: stat
@@ -42,8 +48,14 @@ private struct Candidate {
         return value
     }
 
-    func digest() throws -> SHA256.Digest? {
-        try checked { fd in
+    func digest(onHit: () -> Void) throws -> Data? {
+        let s = snapshot
+        let key = "\(s.st_dev):\(s.st_ino):\(s.st_size):\(s.st_mtimespec.tv_sec):\(s.st_mtimespec.tv_nsec):\(s.st_ctimespec.tv_sec):\(s.st_ctimespec.tv_nsec):\(s.st_gen)" as NSString
+        return try checked { fd in
+            if let cached = comparedHashes.object(forKey: key) {
+                onHit()
+                return cached as Data
+            }
             var hasher = SHA256()
             var bytes = [UInt8](repeating: 0, count: 131072)
             var remaining = snapshot.st_size
@@ -54,7 +66,9 @@ private struct Candidate {
                 bytes.withUnsafeBytes { hasher.update(bufferPointer: UnsafeRawBufferPointer(rebasing: $0[..<n])) }
                 remaining -= off_t(n)
             }
-            return hasher.finalize()
+            let result = Data(hasher.finalize())
+            if current() { comparedHashes.setObject(result as NSData, forKey: key) }
+            return result
         }
     }
 
@@ -79,7 +93,7 @@ private struct Candidate {
 }
 
 // Synchronous so the no-materialization policy stays on this thread throughout.
-func findDuplicates(_ files: [URL]) throws -> [[URL]] {
+func findDuplicates(_ files: [URL], onHit: () -> Void = {}) throws -> [[URL]] {
     try Task.checkCancellation()
     let policy = IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES
     let old = getiopolicy_np(policy, IOPOL_SCOPE_THREAD)
@@ -98,10 +112,10 @@ func findDuplicates(_ files: [URL]) throws -> [[URL]] {
     var groups: [[URL]] = []
     for size in sizes.keys.sorted(by: >) {
         guard let bucket = sizes[size], bucket.count > 1 else { continue }
-        var digests: [SHA256.Digest: [Candidate]] = [:]
+        var digests: [Data: [Candidate]] = [:]
         for item in bucket {
             try Task.checkCancellation()
-            if let key = try item.digest() { digests[key, default: []].append(item) }
+            if let key = try item.digest(onHit: onHit) { digests[key, default: []].append(item) }
         }
         var matches: [[URL]] = []
         for items in digests.values where items.count > 1 {

@@ -9,10 +9,24 @@ import AppKit
     @Published var message: String?
     @Published var pending: Finding?
     @Published var receipt: URL?
-    @Published var query = ""
+    @Published var query = "" { didSet { selection.removeAll() } }
+    @Published var selection = Set<URL>()
+    @Published var batch = [Finding]()
+    @Published var showBatch = false
+    @Published var outcomes = [TrashOutcome]()
+    @Published var moving: Task<[TrashOutcome], Never>?
+    let limit = 100
+    func resetSelection() {
+        selection.removeAll()
+        batch.removeAll()
+        outcomes.removeAll()
+        receipt = nil
+    }
+
 
     func run(_ root: URL, duplicates: Bool) {
-        guard job == nil else { return }
+        guard job == nil, moving == nil else { return }
+        resetSelection()
         report = nil
         message = nil
         progress = ScanProgress()
@@ -66,6 +80,9 @@ struct ReviewPane: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { state.hidden = Records().ignored }
         .onDisappear { state.job?.cancel() }
+        .sheet(isPresented: $state.showBatch) {
+            batchReview.interactiveDismissDisabled(state.moving != nil)
+        }
         .sheet(item: $state.pending) { item in
             VStack(alignment: .leading, spacing: 15) {
                 Label("Move this file to Trash?", systemImage: "trash").font(.title2.bold())
@@ -84,6 +101,8 @@ struct ReviewPane: View {
                         guard let ticket = item.ticket else { return }
                         do {
                             state.receipt = try sendToTrash(ticket)
+                            state.selection.remove(item.url)
+                            state.outcomes.removeAll()
                             Records().record(ActivityRecord("Moved to Trash", 1, item.bytes))
                             state.message = nil
                             state.report?.items.removeAll { $0.url == item.url }
@@ -116,8 +135,21 @@ struct ReviewPane: View {
                 Button("Show in Trash") { NSWorkspace.shared.activateFileViewerSelecting([receipt]) }
             }.padding(8)
         }
+        if !duplicates {
+            selectionBar(items)
+        }
         List(items) { item in
             HStack(spacing: 12) {
+                if !duplicates, item.ticket != nil {
+                    Toggle("Select " + item.url.lastPathComponent, isOn: Binding(
+                        get: { state.selection.contains(item.url) },
+                        set: { selected in
+                            if selected && state.selection.count < state.limit { state.selection.insert(item.url) }
+                            if !selected { state.selection.remove(item.url) }
+                        }
+                    )).toggleStyle(.checkbox).labelsHidden()
+                    .disabled(state.selection.count >= state.limit && !state.selection.contains(item.url))
+                }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(item.reason).font(.caption.weight(.medium)).foregroundStyle(duplicates ? Pane.duplicates.light : Pane.cleanup.light)
                     Text(item.url.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
@@ -128,7 +160,7 @@ struct ReviewPane: View {
                 Text(item.bytes.formatted(.byteCount(style: .file))).monospacedDigit()
                 Button("Reveal") { reveal(item) }
                 if !duplicates {
-                    Button("Ignore") { Records().ignore(item.url); state.hidden = Records().ignored }.help("Ignore this path in future cleanup reviews")
+                    Button("Ignore") { state.selection.remove(item.url); Records().ignore(item.url); state.hidden = Records().ignored }.help("Ignore this path in future cleanup reviews")
                     if item.ticket != nil {
                         Button("Review…") { state.pending = item }
                     } else { Text("Protected").help("File status or location prevents moving this item") }
@@ -145,5 +177,91 @@ struct ReviewPane: View {
             Spacer()
             if !duplicates && !state.hidden.isEmpty { Button("Reset ignored (\(state.hidden.count))") { Records().resetIgnored(); state.hidden.removeAll() } }
         }.font(.callout).foregroundStyle(.secondary).padding(12)
+    }
+}
+
+private extension ReviewPane {
+    func selectionBar(_ items: [Finding]) -> some View {
+        let eligible = items.filter { $0.ticket != nil }
+        let selected = eligible.filter { state.selection.contains($0.url) }
+        return HStack {
+            if !state.outcomes.isEmpty {
+                Button("Last receipt") { state.showBatch = true }
+            }
+            Spacer()
+            Button(eligible.count > state.limit ? "Select first 100" : "Select eligible") {
+                state.selection = Set(eligible.prefix(state.limit).map(\.url))
+            }.disabled(eligible.isEmpty)
+            Button("Clear") { state.selection.removeAll() }.disabled(selected.isEmpty)
+            Button("Review selected (\(selected.count))") {
+                state.batch = selected
+                state.outcomes.removeAll()
+                state.showBatch = true
+            }.disabled(selected.isEmpty).buttonStyle(.borderedProminent)
+        }.padding(.horizontal, 12).padding(.bottom, 8)
+    }
+
+    var batchReview: some View {
+        let complete = !state.outcomes.isEmpty
+        let moving = state.moving != nil
+        let count = state.outcomes.compactMap(\.destination).count
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(complete ? "Moved \(count) of \(state.outcomes.count) to Trash" : "Review \(state.batch.count) selected files")
+                .font(.title2.bold())
+            if complete {
+                List(state.outcomes) { result in
+                    VStack(alignment: .leading) {
+                        Text(result.source.path).textSelection(.enabled)
+                        if let url = result.destination {
+                            Button("Show in Trash") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                        } else { Text(result.failure ?? "Check Trash").foregroundStyle(.orange) }
+                    }
+                }
+            } else {
+                Text("Check every file. Restore files in Finder before emptying Trash. Stopping leaves completed moves in place.")
+                List(state.batch) { item in
+                    VStack(alignment: .leading) {
+                        Text(item.url.path).textSelection(.enabled)
+                        Text(item.reason + " · " + item.bytes.formatted(.byteCount(style: .file))).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            HStack {
+                if moving {
+                    ProgressView().controlSize(.small)
+                    Button("Stop after current file") { state.moving?.cancel() }
+                } else {
+                    Button(complete ? "Done" : "Cancel") { state.showBatch = false }.keyboardShortcut(.cancelAction)
+                    Spacer()
+                    if !complete {
+                        Text(state.batch.reduce(Int64.zero) { $0 + $1.bytes }.formatted(.byteCount(style: .file)))
+                        Button("Move selected to Trash", role: .destructive) { confirmBatch() }
+                    }
+                }
+            }
+        }.frame(width: 520, height: 420).padding(24)
+    }
+
+    func confirmBatch() {
+        guard state.moving == nil, !duplicates, !state.batch.isEmpty, state.batch.count <= state.limit else { return }
+        let tickets = state.batch.compactMap(\.ticket)
+        guard tickets.count == state.batch.count else { return }
+        let work = Task.detached(priority: .userInitiated) { trashSelection(tickets) }
+        state.moving = work
+        Task { @MainActor in
+            let results = await work.value
+            let done = Set(results.filter { $0.destination != nil }.map(\.source))
+            let bytes = state.batch.filter { done.contains($0.url) }.reduce(Int64.zero) { $0 + $1.bytes }
+            state.outcomes = results
+            state.selection.removeAll()
+            state.receipt = nil
+            state.report?.items.removeAll { done.contains($0.url) }
+            state.message = done.count == results.count ? nil : "Some moves failed or stopped. See the last receipt."
+            if !done.isEmpty {
+                Records().record(ActivityRecord("Moved to Trash", done.count, bytes))
+                for url in done { moved(url) }
+            }
+            state.moving = nil
+        }
     }
 }

@@ -13,11 +13,19 @@ Without a custom folder, Cleanup checks user caches, logs and Downloads. Duplica
 
 Smart Scan combines storage and cleanup. Duplicate comparison requires opting in for each run. Activity can retain up to 100 summaries without file paths. Space Map explores large folders. Similar Photos compares local images in a chosen folder and offers Finder review.
 
-Applications lists apps and possible leftovers. Confirmed removal moves an eligible app bundle to Trash and leaves its data intact. Update checks cover selected publishers and link to the App Store. Performance includes a menu bar monitor, startup item review and optional Quick Look cache refresh. Protection checks signatures and can run a separately installed ClamAV scanner on demand.
+Applications lists apps and possible leftovers. Confirmed removal moves the app to Trash. For eligible signed apps, you can separately choose exact bundle identifier matches in caches, logs, saved state and preferences. Removing preferences can reset settings. Documents and Application Support stay in place. Update checks ask before contacting eligible publisher feeds. Install through each publisher or the App Store. Performance includes a menu bar monitor, startup item review and optional Quick Look cache refresh. Protection checks signatures and can run a separately installed ClamAV scanner on demand.
 
 Browser Privacy, Mail Attachments and AI Models provide inventory and limited single-file Trash actions. Review carefully. Cloud Storage can request removal of a downloaded iCloud copy after checking sync status. The cloud original stays in iCloud.
 
 The assistant works offline by default. AI_PROVIDER optionally selects a model. See .env.example for variable names. Supply settings through the launch environment. A configured external provider receives your question and summary counts and sizes. Avoid including private details.
+
+## Automation and discovery
+
+Automation is off by default. Opt in to daily or weekly startup disk metadata scans, completion notifications and low storage warnings. Checks run while the app runs, including with the menu bar enabled. Scheduled scans respect Low Power Mode. Activity plots logical disk totals. Session caches reuse sorted directory listings and hashes. Each child is checked again. Matching hashes still require byte comparison.
+
+Find Files accepts requests such as “videos over 500 MB older than 90 days” or “files named mix”. Results cover the top 100 accessible local matches across the six personal folders listed above. Use Find files locally in Assistant to reuse text without contacting a model. Ask can send text to a configured provider.
+
+Developer measures common tool stores. Review old Xcode caches, preview Homebrew cleanup, inspect Docker usage or confirm offline npm cache verification. Verification can remove unreferenced cache data. Docker volumes and derived data have no automatic removal. Cloud Storage ranks downloaded files per provider and opens Finder for provider controls. Protection supports opt-in daily definition updates with installed and configured FreshClam.
 
 ## Navigation
 
@@ -25,7 +33,7 @@ The sidebar includes Overview, Largest files, Cleanup and Duplicates. Your revie
 
 ## Review tools
 
-Cleanup starts with a metadata scan when you click Find Candidates. Shortcuts open Caches, Logs and Downloads. Review flags temporary files unchanged for 14 days in temporary or cache folders, cache files and logs unchanged for 30 days, and installers or disk images directly in Downloads unchanged for 60 days. Age alone cannot tell you whether a file is still needed. Reveal opens Finder. Ignore saves a hash of the path until reset. Review opens the path and reason for a single item. Only Move to Trash asks macOS to move it. Use Finder to put it back. A changed file should fail validation. A rename at the instant of the system move remains possible because the Trash API takes a path.
+Cleanup starts with a metadata scan when you click Find Candidates. Shortcuts open Caches, Logs and Downloads. Review flags temporary files unchanged for 14 days in temporary or cache folders, cache files and logs unchanged for 30 days, and installers or disk images directly in Downloads unchanged for 60 days. Age alone cannot tell you whether a file is still needed. Reveal opens Finder. Ignore saves a hash of the path until reset. Review opens the path and reason for a single item. You may also explicitly select up to 100 files, review the list and confirm the batch. Stopping does not undo completed moves. Check the receipt for partial failures. Activity learns category preferences from completed moves and ignores while enabled. Clear history resets these preferences. Use Finder to put it back. A changed file should fail validation. A rename at the instant of the system move remains possible because the Trash API takes a path.
 
 Duplicates runs when you choose Compare Files or explicitly include it in a Smart Scan. It groups eligible local files by size, uses streaming SHA-256 and compares matching files byte for byte. It offers Finder inspection only. Both reviews exclude known cloud locations, protected paths, empty files, symbolic links, hard-linked files and files owned by other users. Custom sync folders can escape name-based filtering. Avoid selecting synced folders. Review a specific local folder within your home directory. Selecting the entire home folder for review is unsupported. Counts reflect eligible entries and excluded paths, including entire skipped subtrees. Inaccessible or changing files may be omitted.
 
@@ -35,11 +43,15 @@ Open Settings from the sidebar or press Command-comma. General saves the storage
 
 ## Account
 
-On this Mac uses the current macOS user. No network account is required. Preferences are stored per user. Scan results are kept in memory.
+On this Mac uses the current macOS user. No network account is required. Preferences are stored per user. Scan results are kept in memory. An optional build with ATLAS_KROSTA_PUBLIC_CLIENT_ID requires a registered native public client, local.folderatlas:/oauth/callback and the folder-atlas or folder-atlas-admin group. Sign-in uses the system browser and PKCE. The identity session lasts at most one hour in memory. No account sync.
 
 ## Updates
 
-The local build reads VERSION from ~/Projects/apps/FolderAtlas and compares it with the installed version. Check for Updates is in the app menu and the Updates panel. Automatic checks start after 30 seconds, skip active scans and run daily. Turn them off in Settings or run `defaults write local.folderatlas updateCheck -bool false`. A manual check still works. A build with ATLAS_RELEASE_REPO set to a supported krosta-codes repository can also check GitHub for a newer stable release and open it for review. Installation and restart remain manual. To rebuild after reviewing newer local source, quit the app and run `./update.sh` from this checkout.
+The local build reads VERSION from ~/Projects/apps/FolderAtlas and compares it with the installed version. Check for Updates is in the app menu and the Updates panel. Automatic checks start after 30 seconds, skip active scans and run daily. Turn them off in Settings or run `defaults write local.folderatlas updateCheck -bool false`. A manual check still works. A build with ATLAS_RELEASE_REPO set to a supported krosta-codes repository can also check GitHub for a newer stable release and open it for review. A newer local checkout offers a confirmed rebuild and restart. Distributed builds can verify and install a manually downloaded newer notarized app from the same developer, keeping a backup. Reopen after installing. To rebuild after reviewing newer local source, quit the app and run `./update.sh` from this checkout.
+
+## Distribution
+
+A release build requires an explicit ATLAS_RELEASE_REPO. Set DEVELOPER_ID_APPLICATION to a Keychain signing identity and run sh stage-release.sh. Submit submission.zip for notarization separately. After approval run sh finish-release.sh with the printed staging directory. Review the ZIP and SHA-256 before publication. Neither script publishes.
 
 ## Where it runs
 

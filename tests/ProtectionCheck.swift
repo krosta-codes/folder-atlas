@@ -2,6 +2,9 @@ import Foundation
 
 @main struct ProtectionCheck {
     static func main() throws {
+        precondition(LocalProtection.executable("../freshclam") == nil)
+        precondition(LocalProtection.executable("sh") == nil)
+        precondition(!DefinitionUpdates.result(0).warning && DefinitionUpdates.result(1).warning)
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: folder, withIntermediateDirectories: false)

@@ -73,6 +73,18 @@ import Darwin
         try fm.linkItem(at: file, to: root.appendingPathComponent("hard"))
         expectRejection(fresh)
         precondition(TrashTicket(url: file, info: metadata(file)) == nil)
+        let second = dir.appendingPathComponent("second")
+        try Data([2]).write(to: second)
+        let valid = TrashTicket(url: second, info: metadata(second))!
+        let batch = trashSelection([ticket, valid, valid]) { item in
+            try validatedTrashMove(item) { source in
+                precondition(source == second)
+                calls += 1
+                return root
+            }
+        }
+        precondition(batch.count == 2 && calls == 2 && batch[0].failure != nil && batch[1].destination == root)
+        precondition(fm.fileExists(atPath: second.path))
         print("PASS Trash safeguards with simulated moves only")
     }
 }

@@ -37,6 +37,20 @@ import Darwin
         try fm.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: root) }
 
+        do {
+            let cached = root.appendingPathComponent("cached", isDirectory: true)
+            try fm.createDirectory(at: cached, withIntermediateDirectories: false)
+            for i in 0..<12 { try Data([1]).write(to: cached.appendingPathComponent(String(i))) }
+            let first = try measure(cached)
+            try Data([1,2,3]).write(to: cached.appendingPathComponent("1"))
+            let second = try measure(cached)
+            try fm.moveItem(at: cached.appendingPathComponent("2"), to: cached.appendingPathComponent("renamed"))
+            let third = try measure(cached)
+            precondition(first.total == 12 && second.total == 14 && third.files == 12)
+            precondition(third.rows.contains { $0.url.lastPathComponent == "renamed" })
+            try fm.removeItem(at: cached)
+            print("PASS repeat directory scan detects file edits and renames")
+        }
         let empty = try measure(root)
         precondition(empty.rows.isEmpty && empty.largest.isEmpty && empty.total == 0 && empty.allocated == 0)
         do {

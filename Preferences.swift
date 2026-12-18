@@ -1,18 +1,6 @@
 import SwiftUI
 import AppKit
 
-enum SettingsPage: String, CaseIterable {
-    case general = "General", privacy = "Privacy", account = "Account", updates = "Updates"
-    var icon: String {
-        switch self {
-        case .general: "gearshape"
-        case .privacy: "hand.raised"
-        case .account: "person.crop.circle"
-        case .updates: "arrow.triangle.2.circlepath"
-        }
-    }
-}
-
 @MainActor final class Preferences: ObservableObject {
     @Published var page = SettingsPage.general
     @Published var result: UpdateResult?
@@ -78,18 +66,7 @@ struct AtlasSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                ForEach(SettingsPage.allCases, id: \.self) { page in
-                    Button { preferences.page = page } label: {
-                        VStack(spacing: 5) {
-                            Image(systemName: page.icon).font(.system(size: 19)).frame(height: 24)
-                            Text(page.rawValue).font(.callout.weight(.medium))
-                        }.frame(width: 105, height: 57)
-                        .background(preferences.page == page ? Color.teal.opacity(0.23) : .clear, in: RoundedRectangle(cornerRadius: 12))
-                        .contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityAddTraits(preferences.page == page ? .isSelected : [])
-                }
-            }.padding(.vertical, 14)
+            SettingsTabs(selection: $preferences.page)
             Divider()
             Form {
                 switch preferences.page {
@@ -104,6 +81,11 @@ struct AtlasSettings: View {
                         Text("System Reduce Motion and Low Power Mode take priority.").font(.caption).foregroundStyle(.secondary)
                     }
                     Button("Restore Default Preferences") {
+                        UserDefaults.standard.set(0, forKey: "interval")
+                        UserDefaults.standard.set(0, forKey: "warnGB")
+                        UserDefaults.standard.set(false, forKey: "scanNotice")
+                        Sentinel.shared.running?.cancel()
+                        DefinitionUpdates.shared.daily = false
                         monitor = false
                         reduced = false
                         showLocation = true
@@ -113,7 +95,7 @@ struct AtlasSettings: View {
                 case .privacy:
                     Section("Scan privacy") {
                         Toggle("Show current folder while scanning", isOn: $showLocation)
-                        Text("File lists stay in memory. Activity stores counts and sizes. Ignored paths are hashed. App update lookups may contact publishers when requested.").fixedSize(horizontal: false, vertical: true)
+                        Text("File lists stay in memory. Activity stores counts, sizes and category preferences learned from cleanup choices. Ignored paths are hashed. App update lookups may contact publishers when requested.").fixedSize(horizontal: false, vertical: true)
                     }
                     Section("Folder access") {
                         Text("macOS controls access. Unreadable entries are skipped and counted.").fixedSize(horizontal: false, vertical: true)
@@ -124,11 +106,9 @@ struct AtlasSettings: View {
                         }
                     }
                 case .account:
-                    Section("Local only") {
-                        Label("On this Mac", systemImage: "person.crop.circle.fill").font(.headline)
-                        Text("Folder Atlas uses your current macOS account. Preferences belong to this user. No sign-in, subscription or cloud sync is required.").fixedSize(horizontal: false, vertical: true)
-                    }
-                    Button("Review Privacy Settings") { preferences.page = .privacy }
+                    MacAccountSection(name: "Folder Atlas") { preferences.page = .privacy }
+                    NativeAccountSection()
+                    AppDiagnostics(version: preferences.installed, channel: Releases.configured ? "GitHub Releases" : "Local build")
                 case .updates:
                     Section("Folder Atlas") {
                         LabeledContent("Installed", value: preferences.installed)
@@ -157,9 +137,11 @@ struct AtlasSettings: View {
                                 case .deferred: Text(result.message)
                                 case .newer(let version):
                                     if let page = Releases.page(version: version) { Link("Review version " + version, destination: page) }
+                                    SignedInstallButton(version: version, busy: { model.busy || Sentinel.shared.running != nil })
                                 }
                             } else { Text(result.message).fixedSize(horizontal: false, vertical: true) }
-                            if !Releases.configured, case .newer = result {
+                            if !Releases.configured, case .newer(let version) = result {
+                                LocalUpdateButton(source: preferences.source, version: version, busy: { model.busy || Sentinel.shared.running != nil })
                                 Button("Show Update Script in Finder") {
                                     NSWorkspace.shared.activateFileViewerSelecting([preferences.source.appendingPathComponent("update.sh")])
                                 }

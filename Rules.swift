@@ -52,6 +52,7 @@ func cleanupReason(_ url: URL, modified: Date, now: Date) -> String? {
     guard reviewAllowed(url), !url.hasDirectoryPath else { return nil }
     let folders = url.pathComponents.dropLast().map { $0.lowercased() }
     let ext = url.pathExtension.lowercased()
+    if zip(folders, folders.dropFirst()).contains(where: { $0 == "caches" && $1 == "homebrew" }) { return nil }
     let age = now.timeIntervalSince(modified) / 86_400
     let cache = zip(folders, folders.dropFirst()).contains { $0 == "library" && $1 == "caches" }
     if age >= 14, ["tmp", "temp"].contains(ext),

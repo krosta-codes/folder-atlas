@@ -29,7 +29,7 @@ import Foundation
         }
         precondition(!reviewAllowed(URL(string: "https://example.invalid/a")!))
         for path in ["Documents/photos.jpg", "Documents/x.log", "Downloads/keep.zip",
-                     "Archive/image.dmg", "Downloads/keep/backup.dmg", "Documents/test.tmp"] {
+                     "Library/Caches/Homebrew/downloads/bottle", "Archive/image.dmg", "Downloads/keep/backup.dmg", "Documents/test.tmp"] {
             precondition(reviewAllowed(file(path)), path)
             precondition(reason(path, 365) == nil)
         }

@@ -31,6 +31,13 @@ import Darwin
         let groups = try findDuplicates(files)
         precondition(groups == [[a,b], [d,e]])
         precondition(getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD) == previous)
+        var hits = 0
+        let again = try findDuplicates(files) { hits += 1 }
+        precondition(again == groups && hits >= 5)
+        try data.write(to: b)
+        let changed = try findDuplicates(files)
+        precondition(changed == [[b,c],[d,e]])
+        print("PASS incremental hashing and same-size replacement")
         let task = Task {
             withUnsafeCurrentTask { $0?.cancel() }
             return try findDuplicates(files)

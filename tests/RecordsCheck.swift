@@ -18,7 +18,9 @@ import Foundation
         precondition(report.storage.total == 6 && report.cleanup?.items.count == 1 && report.duplicates?.groups == 1)
         let light = try smartScan(root: root, compare: false) { _,_ in }
         precondition(light.duplicates == nil && !light.compared)
+        precondition(store.recommend(report.cleanup)?.contains("logs") == true)
         store.ignore(first)
+        precondition(store.recommend(report.cleanup) == nil)
         precondition(Records(d).ignored == [Records.fingerprint(first)] && !store.ignored.contains(first.path))
         precondition(report.cleanup?.visibleItems(ignoring: store.ignored).isEmpty == true)
         store.resetIgnored()
@@ -26,7 +28,10 @@ import Foundation
         precondition(store.ignored.isEmpty)
         for i in 0...105 { store.record(ActivityRecord("Storage", i, 5)) }
         precondition(store.history.count == 100 && store.history.first?.files == 105)
+        store.learn(first, delta: 2)
+        precondition(store.recommend(report.cleanup)?.contains("past choices") == true)
         store.clear()
+        precondition(d.object(forKey: "categoryVotes") == nil)
         d.set(false, forKey: "saveActivity")
         store.record(ActivityRecord("Storage", 0, 0))
         precondition(store.history.isEmpty)

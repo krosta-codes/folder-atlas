@@ -12,7 +12,7 @@ import AppKit
         .windowStyle(.hiddenTitleBar)
         .commands { AtlasCommands(preferences: preferences, model: model) }
         MenuBarExtra("Folder Atlas", systemImage: "waveform.path.ecg", isInserted: $showMonitor) {
-            AtlasMonitorMenu()
+            AtlasMonitorMenu(owner: model, preferences: preferences)
         }.menuBarExtraStyle(.window)
         Settings { AtlasSettings(preferences: preferences, model: model) }
     }
@@ -28,6 +28,7 @@ import AppKit
     @Published var pane = Pane.overview
     @Published var tool: Tool? = .smart
     @Published var smart: SmartResult?
+    @Published var searchDraft = ""
     @Published var compareNext = false
     @Published var smartJob: Task<SmartResult, Error>?
     @Published var stage = "Mapping storage"
@@ -39,6 +40,7 @@ import AppKit
 
     func startSmart(_ compare: Bool) {
         guard !busy else { return }
+        Sentinel.shared.running?.cancel()
         compareNext = false
         smart = nil
         error = nil
@@ -82,9 +84,10 @@ import AppKit
     @Published var allocated = UserDefaults.standard.bool(forKey: "allocated") {
         didSet { UserDefaults.standard.set(allocated, forKey: "allocated") }
     }
-    var busy: Bool { smartJob != nil || job != nil || cleanup.job != nil || duplicates.job != nil }
+    var busy: Bool { cleanup.moving != nil || smartJob != nil || job != nil || cleanup.job != nil || duplicates.job != nil }
     @Published var query = ""
     func cleanupMoved(_ url: URL) {
+        Records().learn(url, delta: 1)
         stale = result != nil
         if duplicates.report?.items.contains(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) == true {
             duplicates = ReviewState()
@@ -96,7 +99,8 @@ import AppKit
     var duplicates = ReviewState()
     var diskRows: [Entry] = []
     func scan(_ path: [URL]) {
-        guard let root = path.last else { return }
+        guard cleanup.moving == nil, let root = path.last else { return }
+        Sentinel.shared.running?.cancel()
         smartJob?.cancel()
         smartJob = nil
         smart = nil
@@ -234,6 +238,10 @@ struct Explorer: View {
         .animation(motion, value: model.pane)
         .animation(motion, value: model.tool)
         .preferredColorScheme(.dark)
+        .onAppear { Sentinel.shared.configure(model) }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("atlasScheduleChanged"))) { _ in
+            Sentinel.shared.configure(model)
+        }
         .task {
             do {
                 try await Task.sleep(for: .seconds(30))

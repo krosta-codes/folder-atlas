@@ -56,3 +56,23 @@ func sendToTrash(_ ticket: TrashTicket) throws -> URL {
         return receipt as URL
     }
 }
+
+struct TrashOutcome: Identifiable, Sendable {
+    let source: URL
+    let destination: URL?
+    let failure: String?
+    var id: URL { source }
+}
+
+func trashSelection(_ tickets: [TrashTicket], perform: (TrashTicket) throws -> URL = sendToTrash) -> [TrashOutcome] {
+    var seen = Set<URL>()
+    return tickets.compactMap { ticket in
+        guard seen.insert(ticket.url).inserted else { return nil }
+        do {
+            try Task.checkCancellation()
+            return TrashOutcome(source: ticket.url, destination: try perform(ticket), failure: nil)
+        } catch {
+            return TrashOutcome(source: ticket.url, destination: nil, failure: error.localizedDescription)
+        }
+    }
+}

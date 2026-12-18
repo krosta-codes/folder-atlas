@@ -44,6 +44,39 @@ import Foundation
         precondition(AtlasAppcast.latest(Data(xml.utf8), current: "1.9") == "1.10")
         precondition(AtlasAppcast.latest(Data(xml.utf8), current: "1.10.0") == nil)
         precondition(AtlasApplication.trustedFeed("https://iterm2.com.example.org/appcasts/final_new.xml", bundle: "com.googlecode.iterm2") == nil)
-        print("PASS app metadata, ownership scope, symlink, running, self, Apple, stale identity, residues and offline appcast parsing")
+        let good = "https://updates.example.com/stable/appcast.xml"
+        precondition(AtlasApplication.trustedFeed(good, bundle: item.bundle)?.absoluteString == good)
+        for bad in ["https://example.com.evil.net/appcast.xml", "http://example.com/appcast.xml",
+                    "https://local@example.com/a.xml", "https://example.com:444/a.xml", good + "?id=foo",
+                    "https://example.com/../appcast.xml", "https://example.local/a.xml", "https://127.0.0.1/a.xml"] {
+            precondition(AtlasApplication.trustedFeed(bad, bundle: item.bundle) == nil)
+        }
+        let library = root.appendingPathComponent("Library")
+        for folder in ["Caches", "Logs", "Preferences", "Saved Application State"] {
+            try fm.createDirectory(at: library.appendingPathComponent(folder), withIntermediateDirectories: true,
+                                   attributes: [.posixPermissions: 0o700])
+        }
+        let logs = library.appendingPathComponent("Logs/" + item.bundle, isDirectory: true)
+        let cache = library.appendingPathComponent("Caches/" + item.bundle, isDirectory: true)
+        let prefs = library.appendingPathComponent("Preferences/" + item.bundle + ".plist")
+        try fm.createDirectory(at: logs, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        try fm.createSymbolicLink(at: cache, withDestinationURL: logs)
+        try Data([1]).write(to: prefs)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: prefs.path)
+        let selected = AppResidue.candidates(home: root, bundle: item.bundle)
+        precondition(selected.map(\.url) == [logs, prefs])
+        precondition(AppResidue.candidates(home: root, bundle: "../Logs").isEmpty)
+        precondition(AppResidue.candidates(home: root, bundle: "com.apple.Test").isEmpty)
+        try Data([1, 2]).write(to: prefs, options: .atomic)
+        var calls: [URL] = []
+        func simulate(_ allowed: Bool) -> Int {
+            AppResidue.moveSelected(selected, home: root, bundle: item.bundle, allowed: { allowed }) { calls.append($0) }
+        }
+        precondition(simulate(false) == 0 && calls.isEmpty)
+        precondition(simulate(true) == 1 && calls == [logs])
+        try fm.moveItem(at: logs, to: root.appendingPathComponent("Original"))
+        try fm.createSymbolicLink(at: logs, withDestinationURL: root)
+        precondition(simulate(true) == 0 && calls == [logs])
+        print("PASS app ownership, scope, process checks, signed feed URL restrictions, offline appcast, simulated residue actions, stale and linked paths")
     }
 }

@@ -37,6 +37,19 @@ import Darwin
         let cloud = try reviewLibrary(kind: "cloud", home: home)
         precondition(cloud.total == local + apple && cloud.areas.count == 2)
         precondition(cloud.areas.contains { $0.title == "Drive" })
+        let provider = "Library/CloudStorage/GoogleDrive-fixture/"
+        let big = try fixture(provider + "folder/movie", 256000)
+        for i in 0..<102 { _ = try fixture(provider + "small\(i)", 8192) }
+        _ = try fixture(provider + "empty", 0)
+        _ = try fixture("Library/CloudStorage/Dropbox-fixture/nested/photo", 64000)
+        let providers = try reviewLibrary(kind: "cloud", home: home)
+        let top = providers.areas.first { $0.title == "Google Drive" }!.largest
+        precondition(top.count == 100 && top[0].bytes == big && top[0].url.lastPathComponent == "movie")
+        precondition(top.allSatisfy { $0.isLocal && $0.bytes > 0 })
+        precondition(providers.areas.first { $0.title == "Dropbox" }?.largest.first?.url.lastPathComponent == "photo")
+        try fm.moveItem(at: top[0].url, to: home.appendingPathComponent("moved"))
+        try fm.createSymbolicLink(at: top[0].url, withDestinationURL: top[1].url)
+        precondition(!top[0].isLocal)
         let task = Task {
             withUnsafeCurrentTask { $0?.cancel() }
             return try reviewLibrary(kind: "cloud", home: home)

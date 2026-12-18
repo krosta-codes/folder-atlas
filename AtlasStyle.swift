@@ -174,6 +174,7 @@ struct AtlasRail: View {
             ScrollView {
             VStack(alignment: .leading, spacing: 4) {
             toolRow(.smart)
+            toolRow(.search)
             heading("Storage").padding(.top, 12)
             ForEach(Pane.allCases, id: \.self) { pane in
                 let active = pane == model.pane && model.tool == nil
@@ -205,8 +206,9 @@ struct AtlasRail: View {
             toolRow(.bubbles)
             toolRow(.similar)
             heading("System").padding(.top, 12)
-            ForEach([Tool.apps, .performance, .protection, .browser, .mail, .models, .cloud]) { toolRow($0) }
+            ForEach([Tool.apps, .developer, .performance, .protection, .browser, .mail, .models, .cloud]) { toolRow($0) }
             heading("Insights").padding(.top, 12)
+            toolRow(.automation)
             toolRow(.activity)
             toolRow(.assistant)
             heading("Quick cleanup").padding(.top, 12)

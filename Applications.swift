@@ -51,7 +51,18 @@ struct AtlasApplication: Identifiable, Sendable {
             "com.knollsoft.Rectangle": ["https://rectangleapp.com/downloads/updates.xml"],
             "com.colliderli.iina": ["https://www.iina.io/appcast.xml", "https://iina.io/appcast.xml"]
         ]
-        guard feeds[bundle]?.contains(value) == true else { return nil }
+        if let fixed = feeds[bundle] { return fixed.contains(value) ? URL(string: value) : nil }
+        // Match a publisher domain to the reversed identifier. No arbitrary schemes,
+        // credentials, queries, ports, IP literals, path escapes or local suffixes.
+        let labels = bundle.lowercased().split(separator: ".")
+        guard labels.count >= 3, ["com", "org", "net", "io", "app", "dev", "software"].contains(String(labels[0])),
+              value.utf8.count <= 512,
+              value.range(of: #"\Ahttps://[a-z0-9.-]+/[A-Za-z0-9/_-]+(\.[A-Za-z0-9_-]+)*\.xml\z"#, options: .regularExpression) != nil,
+              let host = URL(string: value)?.host, !host.contains(".."),
+              host.components(separatedBy: ".").allSatisfy({ !$0.isEmpty && !$0.hasPrefix("-") && !$0.hasSuffix("-") })
+        else { return nil }
+        let domain = "\(labels[1]).\(labels[0])"
+        guard host == domain || host.hasSuffix("." + domain) else { return nil }
         return URL(string: value)
     }
 
@@ -100,6 +111,52 @@ struct AtlasApplication: Identifiable, Sendable {
                     s.st_mode & S_IFMT == S_IFDIR && s.st_uid == geteuid()
             }
         }.sorted { $0.path < $1.path }
+    }
+}
+
+// Match only exact bundle paths. Never infer ownership from a display name.
+struct AppResidue {
+    let url: URL
+    let snapshot: stat
+    let parent: stat
+
+    static func candidates(home: URL, bundle: String) -> [AppResidue] {
+        guard bundle.range(of: #"\A[a-zA-Z0-9_-]+(\.[a-zA-Z0-9_-]+){2,}\z"#, options: .regularExpression) != nil,
+              !bundle.lowercased().hasPrefix("com.apple.") else { return [] }
+        return ["Caches", "Logs", "Preferences", "Saved Application State"].compactMap { folder in
+            let root = home.appendingPathComponent("Library/" + folder, isDirectory: true)
+            let suffix = folder == "Preferences" ? ".plist" : folder == "Saved Application State" ? ".savedState" : ""
+            let path = root.appendingPathComponent(bundle + suffix, isDirectory: folder != "Preferences")
+            var parent = stat(), item = stat()
+            guard fstatat(AT_FDCWD, root.path, &parent, AT_SYMLINK_NOFOLLOW_ANY) == 0,
+                  parent.st_uid == geteuid(), parent.st_mode & S_IFMT == S_IFDIR, parent.st_mode & 0o022 == 0,
+                  fstatat(AT_FDCWD, path.path, &item, AT_SYMLINK_NOFOLLOW_ANY) == 0,
+                  item.st_dev == parent.st_dev, item.st_uid == geteuid(), item.st_mode & 0o022 == 0,
+                  item.st_flags & UInt32(UF_IMMUTABLE | SF_IMMUTABLE | UF_APPEND | SF_APPEND | UF_HIDDEN | SF_DATALESS) == 0,
+                  folder == "Preferences" ? item.st_mode & S_IFMT == S_IFREG && item.st_nlink == 1 : item.st_mode & S_IFMT == S_IFDIR
+            else { return nil }
+            return AppResidue(url: path, snapshot: item, parent: parent)
+        }
+    }
+
+    func unchanged(home: URL, bundle: String) -> Bool {
+        Self.candidates(home: home, bundle: bundle).contains {
+            $0.url == url && $0.parent.st_dev == parent.st_dev && $0.parent.st_ino == parent.st_ino &&
+            $0.snapshot.st_dev == snapshot.st_dev && $0.snapshot.st_ino == snapshot.st_ino &&
+            $0.snapshot.st_size == snapshot.st_size &&
+            $0.snapshot.st_ctimespec.tv_sec == snapshot.st_ctimespec.tv_sec &&
+            $0.snapshot.st_ctimespec.tv_nsec == snapshot.st_ctimespec.tv_nsec
+        }
+    }
+
+    static func moveSelected(_ selected: [AppResidue], home: URL, bundle: String,
+                             allowed: () -> Bool, move: (URL) throws -> Void) -> Int {
+        var moved = 0
+        for item in selected {
+            guard allowed(), item.unchanged(home: home, bundle: bundle) else { continue }
+            do { try move(item.url); moved += 1 } catch { continue }
+        }
+        return moved
     }
 }
 
@@ -159,7 +216,7 @@ private final class AtlasRedirectGuard: NSObject, URLSessionTaskDelegate {
 }
 
 private func lookupRelease(_ item: AtlasApplication) async -> String {
-    guard let feed = item.feed, item.signedByDeveloper() else { return "Publisher verification failed" }
+    guard let feed = item.feed, item.signedByDeveloper(), AtlasApplication.info(item.url)?.feed == feed else { return "Publisher verification failed" }
     let config = URLSessionConfiguration.ephemeral
     config.httpShouldSetCookies = false
     config.urlCredentialStorage = nil
@@ -188,11 +245,13 @@ private func lookupRelease(_ item: AtlasApplication) async -> String {
     @Published var tab = 0
     @Published var loading = false
     @Published var checks: [URL: String] = [:]
+    @Published var progress = ""
+    var batch: Task<Void, Never>?
     let home = FileManager.default.homeDirectoryForCurrentUser
     var writableRoots: [URL] { [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")] }
 
     func reload() {
-        guard !loading else { return }
+        guard !loading, batch == nil else { return }
         loading = true
         checks = [:]
         let roots = writableRoots + [URL(fileURLWithPath: "/System/Applications")]
@@ -230,23 +289,75 @@ private func lookupRelease(_ item: AtlasApplication) async -> String {
         let dialog = NSAlert()
         dialog.alertStyle = .warning
         dialog.messageText = "Move \(item.name) to Trash?"
-        dialog.informativeText = item.url.path + "\n\nOnly the app bundle will move. Its data and settings stay in place. Restore it using Put Back in Trash."
+        let matches = apps.filter { $0.bundle.lowercased() == item.bundle.lowercased() }
+        let candidates = matches.count == 1 && item.signedByDeveloper()
+            ? AppResidue.candidates(home: home, bundle: item.bundle) : []
+        let options = candidates.map { entry in
+            NSButton(checkboxWithTitle: "~/Library/" + entry.url.deletingLastPathComponent().lastPathComponent + "/" + entry.url.lastPathComponent,
+                     target: nil, action: nil)
+        }
+        if !options.isEmpty {
+            let stack = NSStackView(views: options)
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.frame.size = stack.fittingSize
+            dialog.accessoryView = stack
+        }
+        dialog.informativeText = item.url.path + "\n\nApplication Support and documents stay in place. Use Put Back in Trash to restore moved items." +
+            (options.isEmpty ? "" : "\n\nOptional items match this bundle ID. Other copies may share them. Selecting Preferences resets settings. Folders include all contents.")
         dialog.addButton(withTitle: "Cancel")
         dialog.addButton(withTitle: "Move to Trash").hasDestructiveAction = true
         guard dialog.runModal() == .alertSecondButtonReturn else { return }
-        guard canMove(item) else { status = "The app changed or is running. Refresh and retry."; return }
+        let selected = zip(candidates, options).compactMap { $1.state == .on ? $0 : nil }
+        if !selected.isEmpty {
+            let confirm = NSAlert()
+            confirm.messageText = "Include \(selected.count) related items with \(item.name)?"
+            confirm.informativeText = selected.map(\.url.path).joined(separator: "\n")
+            confirm.addButton(withTitle: "Cancel")
+            confirm.addButton(withTitle: "Move App and Selected Items").hasDestructiveAction = true
+            guard confirm.runModal() == .alertSecondButtonReturn else { return }
+        }
+        guard canMove(item), selected.isEmpty || item.signedByDeveloper() else {
+            status = "The app changed or is running. Refresh and retry."; return
+        }
         do {
             var receipt: NSURL?
             try FileManager.default.trashItem(at: item.url, resultingItemURL: &receipt)
-            status = receipt == nil ? "Check Trash to confirm the move." : item.name + " moved to Trash."
+            guard receipt != nil else { status = "Check Trash to confirm the move. Related items untouched."; reload(); return }
+            let moved = AppResidue.moveSelected(selected, home: home, bundle: item.bundle, allowed: {
+                !NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == item.bundle } &&
+                !FileManager.default.fileExists(atPath: item.url.path)
+            }) { url in
+                try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+            }
+            status = item.name + " moved to Trash." + (selected.isEmpty ? "" : " \(moved) of \(selected.count) related items moved. Changed or unavailable items were skipped.")
             reload()
         } catch { status = error.localizedDescription }
     }
 
-    func check(_ item: AtlasApplication) {
-        checks[item.url] = "Checking…"
-        Task { checks[item.url] = await lookupRelease(item) }
+    func check(_ items: [AtlasApplication]) {
+        guard batch == nil, !items.isEmpty else { return }
+        let prompt = NSAlert()
+        prompt.messageText = "Check \(items.count) apps for updates?"
+        let hosts = Set(items.compactMap { $0.feed?.host }).sorted()
+        prompt.informativeText = "These hosts can see your IP address and the requested app feed. No updates will be installed.\n\n" + hosts.prefix(10).joined(separator: "\n") +
+            (hosts.count > 10 ? "\nAnd \(hosts.count - 10) more hosts shown in the list." : "")
+        prompt.addButton(withTitle: "Cancel")
+        prompt.addButton(withTitle: "Check Versions")
+        guard prompt.runModal() == .alertSecondButtonReturn else { return }
+        progress = "Starting checks"
+        batch = Task {
+            defer { progress = ""; batch = nil }
+            for (index, item) in items.enumerated() {
+                if Task.isCancelled { break }
+                progress = "\(index + 1) of \(items.count)"
+                checks[item.url] = "Checking…"
+                let result = await lookupRelease(item)
+                checks[item.url] = Task.isCancelled ? nil : result
+            }
+        }
     }
+
 }
 
 struct ApplicationsPane: View {
@@ -269,11 +380,11 @@ struct ApplicationsPane: View {
             Spacer()
             if model.tab == 1 {
                 if let state = model.checks[item.url] { Text(state).font(.caption).foregroundStyle(.mint) }
-                else { Button("Check") { model.check(item) } }
+                Button("Check") { model.check([item]) }.disabled(!model.progress.isEmpty)
             } else {
                 reveal(item.url)
                 if item.eligible(roots: model.writableRoots, ownBundle: Bundle.main.bundleIdentifier, running: []) {
-                    Button("Uninstall…") { model.confirm(item) }
+                    Button("Uninstall…") { model.confirm(item) }.disabled(!model.progress.isEmpty || model.loading)
                 } else { Image(systemName: "lock.fill").frame(width: 76).help("Protected or managed app") }
             }
         }
@@ -293,7 +404,7 @@ struct ApplicationsPane: View {
                 Text("Applications").font(.largeTitle.bold())
                 Spacer()
                 if model.loading { ProgressView().controlSize(.small) }
-                Button("Refresh") { model.status = ""; model.reload() }.disabled(model.loading)
+                Button("Refresh") { model.status = ""; model.reload() }.disabled(model.loading || !model.progress.isEmpty)
             }
             Picker("Section", selection: $model.tab) {
                 Text("Installed (\(model.apps.count))").tag(0)
@@ -304,7 +415,13 @@ struct ApplicationsPane: View {
                 Text("Top-level apps in Applications, your Applications folder and System Applications. Only eligible user-owned apps can move to Trash.")
             } else if model.tab == 1 {
                 HStack {
-                    Text("Check contacts the listed publisher for release metadata. Supported feeds include iTerm2, IINA and Rectangle.")
+                    Text("Eligible Sparkle feeds. Signature checked before contact. Install updates inside each app.").font(.callout)
+                    if model.progress.isEmpty {
+                        Button("Check Listed (\(filtered.count))") { model.check(filtered) }.disabled(filtered.isEmpty || model.loading)
+                    } else {
+                        Text(model.progress)
+                        Button("Stop") { model.batch?.cancel() }
+                    }
                     Spacer()
                     Button("App Store") {
                         if let url = URL(string: "macappstore://showUpdatesPage") { NSWorkspace.shared.open(url) }
@@ -337,6 +454,6 @@ struct ApplicationsPane: View {
             }
             if !model.status.isEmpty { Text(model.status).foregroundStyle(.mint).lineLimit(2) }
         }.padding(22).frame(maxWidth: .infinity, maxHeight: .infinity)
-            .environment(\.colorScheme, .dark).tint(.mint).onAppear { model.reload() }
+            .environment(\.colorScheme, .dark).tint(.mint).onAppear { model.reload() }.onDisappear { model.batch?.cancel() }
     }
 }
