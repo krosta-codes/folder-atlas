@@ -19,6 +19,10 @@ Browser Privacy, Mail Attachments and AI Models provide inventory and limited si
 
 The assistant works offline by default. AI_PROVIDER optionally selects a model. See .env.example for variable names. Supply settings through the launch environment. A configured external provider receives your question and summary counts and sizes. Avoid including private details.
 
+## Dock and menu bar
+
+Open Folder Atlas from Applications. The folder and gear icon in the menu bar opens resource readings and shortcuts to the main window, storage alerts, settings and updates. Closing the window keeps the monitor available. Choose Quit to exit. To hide it, turn off Show resource monitor in menu bar under Settings, General. This preference is on by default.
+
 ## Automation and discovery
 
 Automation is off by default. Opt in to daily or weekly startup disk metadata scans, completion notifications and low storage warnings. Checks run while the app runs, including with the menu bar enabled. Scheduled scans respect Low Power Mode. Activity plots logical disk totals. Session caches reuse sorted directory listings and hashes. Each child is checked again. Matching hashes still require byte comparison.

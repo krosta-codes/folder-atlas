@@ -24,7 +24,8 @@ struct LocalUpdateButton: View {
         if status.failed { Text("Unable to start. Check the local checkout and finish active scans.") }
     }
     private func launch() -> Bool {
-        guard Bundle.main.bundleURL.standardizedFileURL == source.appendingPathComponent("Folder Atlas.app", isDirectory: true).standardizedFileURL,
+        let inApplications = Bundle.main.bundleURL.path == "/Applications/Folder Atlas.app"
+        guard inApplications || Bundle.main.bundleURL.standardizedFileURL == source.appendingPathComponent("Folder Atlas.app", isDirectory: true).standardizedFileURL,
               let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
               UpdateResult.check(installed: installed, checkout: source, busy: false) == .newer(version) else { return false }
         for file in [source, source.appendingPathComponent("build.sh"), source.appendingPathComponent("update.sh")] {
@@ -41,11 +42,11 @@ struct LocalUpdateButton: View {
                 attempt=$((attempt + 1))
                 if ! kill -0 "$1" 2>/dev/null; then
                     mkdir -p .build || exit 1
-                    exec /bin/sh ./update.sh > .build/update.log 2>&1
+                    exec /bin/sh ./update.sh "$2" > .build/update.log 2>&1
                 fi
                 sleep 1
             done
-            """, "atlas-update", String(getpid())]
+            """, "atlas-update", String(getpid()), inApplications ? "--installed" : "--checkout"]
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         do { try process.run(); return true } catch { return false }

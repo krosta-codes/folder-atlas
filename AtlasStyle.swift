@@ -168,7 +168,7 @@ struct AtlasRail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 10) {
-                Image(systemName: "folder.fill").font(.system(size: 22)).foregroundStyle(model.pane.light.gradient)
+                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34).accessibilityHidden(true)
                 Text("Folder Atlas").font(.system(size: 19, weight: .bold, design: .rounded))
             }.padding(.horizontal, 12).padding(.bottom, 12)
             ScrollView {

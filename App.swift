@@ -1,17 +1,31 @@
 import SwiftUI
 import AppKit
 
+private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if let icon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap(NSImage.init(contentsOf:)) {
+            NSApp.applicationIconImage = icon
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !UserDefaults.standard.bool(forKey: "atlasMonitor")
+    }
+}
+
 @main struct FolderAtlas: App {
+    @NSApplicationDelegateAdaptor(AtlasLifecycle.self) private var lifecycle
+    init() { UserDefaults.standard.register(defaults: ["atlasMonitor": true]) }
     @StateObject private var model = Model()
     @StateObject private var preferences = Preferences()
-    @AppStorage("atlasMonitor") private var showMonitor = false
+    @AppStorage("atlasMonitor") private var showMonitor = true
     var body: some Scene {
         Window("Folder Atlas", id: "main") {
             Explorer(model: model, preferences: preferences).frame(minWidth: 854, minHeight: 590)
         }.defaultSize(width: 1020, height: 694)
         .windowStyle(.hiddenTitleBar)
         .commands { AtlasCommands(preferences: preferences, model: model) }
-        MenuBarExtra("Folder Atlas", systemImage: "waveform.path.ecg", isInserted: $showMonitor) {
+        MenuBarExtra("Folder Atlas", systemImage: "folder.fill.badge.gearshape", isInserted: $showMonitor) {
             AtlasMonitorMenu(owner: model, preferences: preferences)
         }.menuBarExtraStyle(.window)
         Settings { AtlasSettings(preferences: preferences, model: model) }

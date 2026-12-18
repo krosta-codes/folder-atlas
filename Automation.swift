@@ -93,7 +93,7 @@ struct AutomationPane: View {
     @AppStorage("interval") var hours = 0
     @AppStorage("warnGB") var threshold = 0
     @AppStorage("scanNotice") var notice = false
-    @AppStorage("atlasMonitor") var menu = false
+    @AppStorage("atlasMonitor") var menu = true
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {

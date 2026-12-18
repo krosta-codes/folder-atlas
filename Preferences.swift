@@ -58,7 +58,7 @@ struct AtlasCommands: Commands {
 struct AtlasSettings: View {
     @ObservedObject var preferences: Preferences
     @ObservedObject var model: Model
-    @AppStorage("atlasMonitor") private var monitor = false
+    @AppStorage("atlasMonitor") private var monitor = true
     @AppStorage("updateCheck") private var automatic = true
     @AppStorage("lastSuccessfulCheck") private var lastCheck = 0.0
     @AppStorage("reduceAtlasMotion") private var reduced = false
@@ -86,7 +86,7 @@ struct AtlasSettings: View {
                         UserDefaults.standard.set(false, forKey: "scanNotice")
                         Sentinel.shared.running?.cancel()
                         DefinitionUpdates.shared.daily = false
-                        monitor = false
+                        monitor = true
                         reduced = false
                         showLocation = true
                         automatic = true
