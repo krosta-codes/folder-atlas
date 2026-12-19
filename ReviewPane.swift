@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 import AppKit
 
@@ -125,7 +126,7 @@ struct ReviewPane: View {
             Text(duplicates ? "\(report.groups) matching \(report.groups == 1 ? "group" : "groups")" : "\(visible.count) \(visible.count == 1 ? "candidate" : "candidates")").font(.headline)
             Spacer()
             TextField("Filter paths", text: $state.query).textFieldStyle(.roundedBorder).frame(width: 180)
-            Button("Refresh") { state.run(root, duplicates: duplicates) }
+            Button("Refresh") { state.run(root, duplicates: duplicates) }.studioElement("review.refresh", "Refresh results")
         }.padding(14)
         if let message = state.message { Text(message).foregroundStyle(.orange).padding(8) }
         if let receipt = state.receipt {
@@ -192,7 +193,7 @@ private extension ReviewPane {
             Button(eligible.count > state.limit ? "Select first 100" : "Select eligible") {
                 state.selection = Set(eligible.prefix(state.limit).map(\.url))
             }.disabled(eligible.isEmpty)
-            Button("Clear") { state.selection.removeAll() }.disabled(selected.isEmpty)
+            Button("Clear") { state.selection.removeAll() }.disabled(selected.isEmpty).studioElement("review.clear", "Clear selection")
             Button("Review selected (\(selected.count))") {
                 state.batch = selected
                 state.outcomes.removeAll()

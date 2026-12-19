@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 import AppKit
 import Darwin
@@ -401,16 +402,16 @@ struct ApplicationsPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Applications").font(.largeTitle.bold())
+                Text("Applications").font(.largeTitle.bold()).studioElement("apps.title", "Applications heading")
                 Spacer()
                 if model.loading { ProgressView().controlSize(.small) }
-                Button("Refresh") { model.status = ""; model.reload() }.disabled(model.loading || !model.progress.isEmpty)
+                Button("Refresh") { model.status = ""; model.reload() }.disabled(model.loading || !model.progress.isEmpty).studioElement("apps.refresh", "Refresh apps")
             }
             Picker("Section", selection: $model.tab) {
                 Text("Installed (\(model.apps.count))").tag(0)
                 Text("Updates").tag(1)
                 Text("Possible leftovers").tag(2)
-            }.pickerStyle(.segmented).labelsHidden()
+            }.pickerStyle(.segmented).labelsHidden().studioElement("apps.tabs", "Applications tabs")
             if model.tab == 0 {
                 Text("Top-level apps in Applications, your Applications folder and System Applications. Only eligible user-owned apps can move to Trash.")
             } else if model.tab == 1 {

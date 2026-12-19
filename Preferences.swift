@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 import AppKit
 
@@ -43,7 +44,9 @@ struct AtlasCommands: Commands {
     @Environment(\.openSettings) private var openSettings
     @ObservedObject var preferences: Preferences
     @ObservedObject var model: Model
+    @Environment(\.openWindow) private var openWindow
     var body: some Commands {
+        StudioCommands { openWindow(id: "main") }
         CommandGroup(after: .appInfo) {
             Button("Check for Updates…") {
                 preferences.page = .updates
@@ -58,6 +61,9 @@ struct AtlasCommands: Commands {
 struct AtlasSettings: View {
     @ObservedObject var preferences: Preferences
     @ObservedObject var model: Model
+    @ObservedObject private var studio = InterfaceStudio.shared
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismiss) private var dismiss
     @AppStorage("atlasMonitor") private var monitor = true
     @AppStorage("updateCheck") private var automatic = true
     @AppStorage("lastSuccessfulCheck") private var lastCheck = 0.0
@@ -66,7 +72,7 @@ struct AtlasSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsTabs(selection: $preferences.page)
+            SettingsTabs(selection: $preferences.page).studioElement("settings.tabs", "Settings tabs")
             Divider()
             Form {
                 switch preferences.page {
@@ -79,6 +85,13 @@ struct AtlasSettings: View {
                         Toggle("Show resource monitor in menu bar", isOn: $monitor)
                         Toggle("Reduce animations", isOn: $reduced)
                         Text("System Reduce Motion and Low Power Mode take priority.").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Section("Developer mode") {
+                        Button(studio.enabled ? "Exit Developer Mode" : "Inspect Interface…") {
+                            studio.toggle()
+                            if studio.enabled { dismiss(); openWindow(id: "main") }
+                        }
+                        Text("Option-Command-I to pick elements, preview changes and leave notes for AI.").font(.caption)
                     }
                     Button("Restore Default Preferences") {
                         UserDefaults.standard.set(0, forKey: "interval")
@@ -149,7 +162,8 @@ struct AtlasSettings: View {
                         }
                     }
                 }
-            }.formStyle(.grouped)
+            }.formStyle(.grouped).studioElement("settings." + preferences.page.rawValue, "Settings form")
         }.frame(width: 530, height: 420).preferredColorScheme(.dark)
+            .studioRoot("Settings", satellite: true) { dismiss(); openWindow(id: "main") }
     }
 }

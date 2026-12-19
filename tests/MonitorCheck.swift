@@ -2,6 +2,12 @@ import SwiftUI
 
 @main struct MonitorCheck {
     @MainActor static func main() throws {
+        precondition(!MenuEntrance.animated(reduced: true, preference: false, lowPower: false))
+        precondition(!MenuEntrance.animated(reduced: false, preference: true, lowPower: false))
+        precondition(!MenuEntrance.animated(reduced: false, preference: false, lowPower: true))
+        precondition(MenuEntrance.animated(reduced: false, preference: false, lowPower: false))
+        precondition(MenuEntrance.delay(0) == 0 && MenuEntrance.delay(8) < 0.3)
+        for i in 1...8 { precondition(MenuEntrance.delay(i) > MenuEntrance.delay(i-1)) }
         var data = MonitorSnapshot()
         precondition(data.used == nil && !data.low && data.ram == nil)
         precondition(MonitorSnapshot.fraction(4, of: 0) == nil)

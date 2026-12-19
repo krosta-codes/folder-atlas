@@ -23,6 +23,16 @@ The assistant works offline by default. AI_PROVIDER optionally selects a model. 
 
 Open Folder Atlas from Applications. The folder and gear icon opens a dashboard. The storage ring shows used capacity. CPU history, active memory, battery, network traffic, available protection checks and recent activity have their own cards. Hover to reveal shortcuts. Click a card to open its tool. The shield describes available checks and makes no live malware assessment. The Smart Scan shortcut opens the scan page. Use the bell for storage alerts and the gear for settings. Closing the window keeps the monitor available. Choose Quit to exit. To hide it, turn off Show resource monitor in menu bar under Settings, General. This preference is on by default.
 
+## Developer mode
+
+Press Option-Command-I or use Settings, General, Inspect Interface. Point at an outlined element and click to inspect it. Option-Command-P selects another element. Use the crosshair to switch between picking and normal navigation. Move the panel to the other side if it covers a target. To pick a menu card, enable picking first, then open the menu bar dashboard. The main window hosts the inspector.
+
+Style previews text on editable labels, scale, position, padding, opacity, backdrop and corner radius. Save style keeps an override on this Mac. Revert cancels the draft. Reset removes the selected override. Use Note to add comments or AI instructions. Copy AI brief in Review includes unresolved feedback and saved visual changes with their Swift source locations. No content is sent automatically. Developer storage remains a separate disk tool.
+
+The menu dashboard slides in from the right and its cards appear in order. Reduce Motion, the app's animation preference and Low Power Mode disable the entrance.
+
+See [Interface Studio](Packages/InterfaceStudio/README.md) for SwiftUI and AppKit integration.
+
 ## Automation and discovery
 
 Automation is off by default. Opt in to daily or weekly startup disk metadata scans, completion notifications and low storage warnings. Checks run while the app runs, including with the menu bar enabled. Scheduled scans respect Low Power Mode. Activity plots logical disk totals. Session caches reuse sorted directory listings and hashes. Each child is checked again. Matching hashes still require byte comparison.

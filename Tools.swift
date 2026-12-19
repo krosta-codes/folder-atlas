@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 import AppKit
 
@@ -104,21 +105,25 @@ struct SmartPane: View {
             }.atlasPanel()
         } else {
             VStack(spacing: 17) {
-                AtlasArt(pane: .overview)
-                Text("Smart Scan").font(.largeTitle.bold())
-                Text(model.error ?? "Map your startup disk and review caches, logs and downloads in one pass.").frame(maxWidth: 410).multilineTextAlignment(.center)
+                AtlasArt(pane: .overview).studioElement("smart.art", "Scan artwork")
+                StudioText("smart.title", "Smart Scan").font(.largeTitle.bold())
+                Group {
+                    if let error = model.error { Text(error) }
+                    else { StudioText("smart.description", "Map your startup disk and review caches, logs and downloads in one pass.") }
+                }.frame(maxWidth: 410).multilineTextAlignment(.center)
                 controls
             }
         }
     }
     private var controls: some View {
         VStack(spacing: 12) {
-            Toggle("Compare files for duplicates this time", isOn: $model.compareNext)
+            Toggle("Compare files for duplicates this time", isOn: $model.compareNext).studioElement("smart.compare", "Duplicate comparison")
             if model.compareNext {
                 Text("Reads eligible files in Desktop, Documents, Downloads, Pictures, Movies and Music.")
                     .multilineTextAlignment(.center).font(.caption).foregroundStyle(.secondary)
             }
-            Button("Run Smart Scan") { model.startSmart(model.compareNext) }.buttonStyle(AtlasAction(pane: .overview))
+            Button { model.startSmart(model.compareNext) } label: { StudioText("smart.button.title", "Run Smart Scan") }
+                .buttonStyle(AtlasAction(pane: .overview)).studioElement("smart.button", "Scan button")
         }.frame(maxWidth: .infinity)
     }
     func row(_ title: String, _ symbol: String, _ detail: String, action: @escaping () -> Void) -> some View {
@@ -129,7 +134,7 @@ struct SmartPane: View {
                 Text(detail).foregroundStyle(.secondary)
                 Image(systemName: "chevron.right")
             }.padding(17).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-        }.buttonStyle(.plain)
+        }.buttonStyle(.plain).studioElement("smart.row." + title, title)
     }
 }
 
@@ -140,11 +145,11 @@ struct ActivityPane: View {
     var body: some View {
         let records = (try? JSONDecoder().decode([ActivityRecord].self, from: data)) ?? []
         VStack(alignment: .leading, spacing: 15) {
-            Toggle("Keep the last 100 activity summaries on this Mac", isOn: $save)
+            Toggle("Keep the last 100 activity summaries on this Mac", isOn: $save).studioElement("activity.save", "Activity preference")
             Text("Saves dates, counts, sizes and cleanup category preferences. Clear history resets recommendations.").foregroundStyle(.secondary)
             let disks = records.filter { $0.kind == "Startup disk" }
             if disks.count >= 2 {
-                DiskTrend(records: disks)
+                DiskTrend(records: disks).studioElement("activity.chart", "Storage chart")
                 let delta = disks[0].bytes - disks[1].bytes
                 Text("Since previous disk scan  " + (delta >= 0 ? "+" : "") + delta.formatted(.byteCount(style: .file))).font(.headline)
             }
@@ -190,7 +195,7 @@ struct AssistantPane: View {
     var body: some View {
         let facts = model.result.map { "\($0.files) files · \($0.total.formatted(.byteCount(style: .file))) · \($0.unreadable) unreadable entries." } ?? "No storage scan yet."
         VStack(alignment: .leading, spacing: 16) {
-            Label("Storage assistant", systemImage: "sparkles").font(.title.bold())
+            Label("Storage assistant", systemImage: "sparkles").studioElement("assistant.title", "Assistant heading").font(.title.bold())
             Text("Provider: \(Guide.providerLabel). Ask shares your question and scan totals with this provider. The assistant cannot change files.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Text(facts).font(.headline)
@@ -199,7 +204,7 @@ struct AssistantPane: View {
                     .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
             }
             HStack {
-                TextField("How can I review large files?", text: $guide.prompt).textFieldStyle(.roundedBorder)
+                TextField("How can I review large files?", text: $guide.prompt).studioElement("assistant.prompt", "Question field").textFieldStyle(.roundedBorder)
                     .onSubmit { guide.ask(facts) }
                 Button(guide.running ? "Thinking…" : "Ask") { guide.ask(facts) }.disabled(guide.running || guide.prompt.isEmpty)
             }

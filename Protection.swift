@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 import Security
 import UniformTypeIdentifiers
@@ -179,18 +180,18 @@ struct ProtectionPane: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Label("Protection", systemImage: "shield.lefthalf.filled").font(.largeTitle.bold())
+                Label("Protection", systemImage: "shield.lefthalf.filled").font(.largeTitle.bold()).studioElement("protection.title", "Protection heading")
                 Text("Choose what to check. Folder Atlas never quarantines or removes files during these checks.")
                     .foregroundStyle(.secondary)
                 card("App signature", symbol: "checkmark.seal", color: .mint,
                      explanation: "Check a Mac app’s signature, sealed resources and nested code using macOS. A valid signature does not rule out malware.") {
-                    Button("Choose App…") { model.choose(signature: true) }
+                    Button("Choose App…") { model.choose(signature: true) }.studioElement("protection.check", "Check signature")
                 }
                 card("Local malware scan", symbol: "doc.text.magnifyingglass", color: .cyan,
                      explanation: "Scan a downloaded file or folder with your installed ClamAV and local definitions. Use only fully downloaded folders. Cloud providers may retrieve placeholders when read.") {
                     if let tool = model.tool {
                         Text(tool.path).font(.caption).textSelection(.enabled)
-                        Button("Choose File or Folder…") { model.choose(signature: false) }
+                        Button("Choose File or Folder…") { model.choose(signature: false) }.studioElement("protection.scan", "Local malware scan")
                     } else {
                         Text("No eligible ClamAV installation found. A local clamscan executable and definitions are required.")
                             .foregroundStyle(.secondary)
@@ -199,7 +200,7 @@ struct ProtectionPane: View {
                 }
                 card("Virus definitions", symbol: "arrow.triangle.2.circlepath", color: .teal,
                      explanation: "FreshClam contacts the mirrors configured in your local ClamAV installation. Requires a writable database and working FreshClam configuration.") {
-                    Toggle("Refresh daily while Folder Atlas is running", isOn: $updates.daily)
+                    Toggle("Refresh daily while Folder Atlas is running", isOn: $updates.daily).studioElement("protection.daily", "Daily definitions")
                         .disabled(!updates.available && !updates.daily)
                     HStack {
                         if let job = updates.job {

@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 
 struct ScanView: View {
@@ -30,13 +31,13 @@ struct ScanView: View {
                     }
                 }
             }.frame(width: 174, height: 174).padding(.bottom, 8).accessibilityHidden(true)
-            Text(title).font(.system(size: 26, weight: .bold, design: .rounded)).lineLimit(1)
+            Text(title).font(.system(size: 26, weight: .bold, design: .rounded)).lineLimit(1).studioElement("scan.progress", "Scan heading")
             Text(showLocation ? progress.location : "Working locally").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).frame(maxWidth: 390)
             HStack(spacing: 20) {
                 Label("\(progress.files.formatted()) files", systemImage: "doc.on.doc")
                 Label(progress.bytes.formatted(.byteCount(style: .file)), systemImage: "internaldrive")
             }.font(.body.monospacedDigit().weight(.medium)).foregroundStyle(pane.light)
-            Button("Stop", action: stop).controlSize(.large).keyboardShortcut(.cancelAction).padding(.top, 6)
+            Button("Stop", action: stop).controlSize(.large).keyboardShortcut(.cancelAction).padding(.top, 6).studioElement("scan.stop", "Stop button")
         }.padding(.horizontal, 22)
     }
 }

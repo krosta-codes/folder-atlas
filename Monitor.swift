@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 
 struct MonitorSnapshot {
@@ -94,6 +95,20 @@ private struct MonitorGraph: View {
     }
 }
 
+struct MenuEntrance {
+    static func delay(_ index: Int) -> Double { Double(max(0, min(8, index))) * 0.036 }
+    static func animated(reduced: Bool, preference: Bool, lowPower: Bool) -> Bool {
+        !reduced && !preference && !lowPower
+    }
+}
+private extension View {
+    func revealTile(_ shown: Bool, _ index: Int) -> some View {
+        self.opacity(shown ? 1 : 0)
+            .offset(x: shown ? 0 : 28, y: shown ? 0 : 7)
+            .animation(shown ? .smooth(duration: 0.29).delay(MenuEntrance.delay(index)) : nil, value: shown)
+    }
+}
+
 struct MonitorDashboard: View {
     let data: MonitorSnapshot
     let scanner: Bool
@@ -102,6 +117,7 @@ struct MonitorDashboard: View {
     let suggestion: String
     let scanning: Bool
     var previewHover: MonitorAction? = nil
+    var revealed = true
     let route: (MonitorAction) -> Void
     private let aqua = Color(red: 0.30, green: 0.94, blue: 0.85)
     private let lilac = Color(red: 0.77, green: 0.70, blue: 1.0)
@@ -112,7 +128,7 @@ struct MonitorDashboard: View {
         Button { route(key) } label: {
             Image(systemName: symbol).frame(width: 28, height: 28)
                 .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
-        }.buttonStyle(.plain).help(label).accessibilityLabel(label)
+        }.buttonStyle(.plain).help(label).accessibilityLabel(label).studioElement("menu." + key.rawValue, label)
     }
 
     private func card(_ key: MonitorAction, _ name: String, _ icon: String, _ color: Color,
@@ -143,6 +159,8 @@ struct MonitorDashboard: View {
             }.frame(height: 66)
         }
         .accessibilityLabel("\(name), \(value), \(detail)")
+        .studioElement("menu." + key.rawValue, name)
+        .revealTile(revealed, [MonitorAction.cpu, .memory, .battery, .network, .protection, .activity].firstIndex(of: key).map { $0 + 1 } ?? 1)
     }
 
     private func gauge(_ level: Double, _ color: Color) -> some View {
@@ -201,12 +219,12 @@ struct MonitorDashboard: View {
         VStack(spacing: 10) {
             HStack(spacing: 9) {
                 Image(systemName: "folder.fill.badge.gearshape").font(.system(size: 23)).foregroundStyle(aqua)
-                Text("Folder Atlas").font(.system(size: 19, weight: .bold, design: .rounded))
+                StudioText("menu.brand", "Folder Atlas").font(.system(size: 19, weight: .bold, design: .rounded))
                 Spacer()
                 iconButton("bell.badge", "Storage alerts", .alerts)
                 iconButton("gearshape", "Settings", .settings)
             }.padding(.horizontal, 4).padding(.bottom, 3)
-            storage
+            storage.studioElement("menu.storage", "Startup disk").revealTile(revealed, 0)
             metrics
             MonitorTile(tint: aqua, hint: "Open Smart Scan", perform: { route(.scan) }, previewHover: previewHover == .scan) { active in
                 HStack(spacing: 11) {
@@ -218,14 +236,14 @@ struct MonitorDashboard: View {
                         .foregroundStyle(Color(red: 0.02, green: 0.15, blue: 0.18))
                         .background(active ? .white : aqua, in: Capsule()).fixedSize()
                 }.frame(height: 37)
-            }
+            }.studioElement("menu.scan", "Smart Scan shortcut").revealTile(revealed, 7)
             HStack {
                 iconButton("arrow.triangle.2.circlepath", "Check for Updates", .updates)
                 Spacer()
-                Button("Open Folder Atlas") { route(.main) }.font(.headline).buttonStyle(.plain)
+                Button { route(.main) } label: { StudioText("menu.open", "Open Folder Atlas") }.font(.headline).buttonStyle(.plain)
                 Spacer()
                 iconButton("power", "Quit Folder Atlas", .quit)
-            }.padding(.horizontal, 3).padding(.top, 1)
+            }.padding(.horizontal, 3).padding(.top, 1).revealTile(revealed, 8)
         }
         .padding(15).frame(width: 408)
         .foregroundStyle(.white)
@@ -237,11 +255,21 @@ struct MonitorDashboard: View {
             }
         }
         .environment(\.colorScheme, .dark)
+        .offset(x: revealed ? 0 : 108)
+        .opacity(revealed ? 1 : 0)
+        .animation(revealed ? .smooth(duration: 0.28) : nil, value: revealed)
+        .clipped()
+        .allowsHitTesting(revealed)
     }
 }
 
 #if !HEALTH_TEST
+private final class MenuArrival: ObservableObject { @Published var revealed = false }
+
 struct AtlasMonitorMenu: View {
+    @StateObject private var entrance = MenuArrival()
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    @AppStorage("reduceAtlasMotion") private var reducePreference = false
     @ObservedObject var owner: Model
     @ObservedObject var preferences: Preferences
     @StateObject private var model = HealthModel()
@@ -275,6 +303,7 @@ struct AtlasMonitorMenu: View {
     }
 
     var body: some View {
+        let animate = MenuEntrance.animated(reduced: reduced, preference: reducePreference, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled)
         let latest = (try? JSONDecoder().decode([ActivityRecord].self, from: activity))?.first
         let running = owner.smartJob != nil || owner.job != nil
         let prompt = running ? "Scan in progress" :
@@ -284,8 +313,15 @@ struct AtlasMonitorMenu: View {
         MonitorDashboard(data: model.snapshot, scanner: LocalProtection.engine() != nil,
                          activity: monitor.running != nil ? "Scanning…" : latest?.kind ?? "No history",
                          recent: latest?.time.formatted(date: .abbreviated, time: .shortened) ?? "View activity",
-                         suggestion: prompt, scanning: running, route: route)
-            .task { await model.observe() }
+                         suggestion: prompt, scanning: running, revealed: !animate || entrance.revealed, route: route)
+            .studioRoot("Menu bar", satellite: true) { route(.main) }
+            .task {
+                if animate { try? await Task.sleep(for: .milliseconds(16)) }
+                guard !Task.isCancelled else { return }
+                entrance.revealed = true
+                await model.observe()
+            }
+            .onDisappear { entrance.revealed = false }
     }
 }
 #endif

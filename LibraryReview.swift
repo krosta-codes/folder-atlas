@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 import Darwin
 
@@ -256,18 +257,18 @@ private struct LibraryContent: View {
             HStack(spacing: 14) {
                 Image(systemName: style.1).font(.system(size: 30)).foregroundStyle(style.3)
                     .frame(width: 56, height: 56).background(style.3.opacity(0.13), in: RoundedRectangle(cornerRadius: 16))
-                Text(style.0).font(.largeTitle.bold())
+                Text(style.0).font(.largeTitle.bold()).studioElement("library.\(kind).title", "\(style.0)")
                 Spacer()
                 if let task = model.task {
                     Button("Stop") { task.cancel() }
                 } else {
                     Button(model.summary == nil ? "Scan" : "Rescan") { model.scan(kind) }
-                        .buttonStyle(.borderedProminent).controlSize(.large).tint(style.3)
+                        .buttonStyle(.borderedProminent).controlSize(.large).tint(style.3).studioElement("library.\(kind).scan", "Scan button")
                 }
             }
             Text(style.2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if kind == "cloud" {
-                Button("Review iCloud Download…") { model.chooseCloudCopy() }.disabled(model.task != nil)
+                Button("Review iCloud Download…") { model.chooseCloudCopy() }.disabled(model.task != nil).studioElement("cloud.review", "Review local copy")
                 if let feedback = model.feedback { Text(feedback).foregroundStyle(.secondary) }
             }
             Divider()

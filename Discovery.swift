@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 
 @MainActor private final class SearchSession: ObservableObject {
@@ -28,17 +29,17 @@ struct SearchPane: View {
     @StateObject private var session = SearchSession()
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label("Find on this Mac", systemImage: "magnifyingglass").font(.title.bold())
+            Label("Find on this Mac", systemImage: "magnifyingglass").font(.title.bold()).studioElement("search.title", "Search heading")
             Text("Search Desktop, Documents, Downloads, Pictures, Music and Movies locally. Skips hidden, protected and known cloud locations. No question or filename leaves this Mac.").foregroundStyle(.secondary)
             HStack {
-                TextField("Videos over 500 MB older than 90 days", text: $session.text).textFieldStyle(.roundedBorder)
+                TextField("Videos over 500 MB older than 90 days", text: $session.text).textFieldStyle(.roundedBorder).studioElement("search.field", "Search field")
                     .disabled(session.job != nil).onSubmit { session.run() }
                 if let job = session.job { Button("Stop") { job.cancel() } }
                 else { Button("Find") { session.run() }.buttonStyle(.borderedProminent) }
             }
             HStack {
                 ForEach(["Large videos","PDFs older than 60 days","Audio over 20 MB","Files named mix"], id: \.self) { example in
-                    Button(example) { session.text = example }
+                    Button(example) { session.text = example }.studioElement("search.example.\(example)", "\(example)")
                 }
             }.disabled(session.job != nil)
             Text(session.status).font(.caption)

@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 
 extension Pane {
@@ -139,12 +140,12 @@ struct AtlasIntro: View {
     var body: some View {
         VStack(spacing: 0) {
             AtlasArt(pane: pane)
-            Text(pane.headline).font(.system(size: 32, weight: .bold, design: .rounded)).padding(.top, 12)
+            StudioText("intro." + pane.rawValue, pane.headline).font(.system(size: 32, weight: .bold, design: .rounded)).padding(.top, 12)
             Text(message ?? pane.intro).font(.system(size: 15)).lineSpacing(4).foregroundStyle(.white.opacity(0.8))
                 .multilineTextAlignment(.center).frame(maxWidth: 392).fixedSize(horizontal: false, vertical: true).padding(.top, 11)
             Button(action: action) {
                 HStack(spacing: 9) { Text(label); Image(systemName: "arrow.right").font(.callout.bold()) }
-            }.buttonStyle(AtlasAction(pane: pane)).padding(.top, 25)
+            }.buttonStyle(AtlasAction(pane: pane)).studioElement("intro.action." + pane.rawValue, "Start " + pane.rawValue).padding(.top, 25)
         }.padding(.horizontal, 24)
     }
 }
@@ -169,7 +170,7 @@ struct AtlasRail: View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 10) {
                 Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34).accessibilityHidden(true)
-                Text("Folder Atlas").font(.system(size: 19, weight: .bold, design: .rounded))
+                StudioText("sidebar.brand", "Folder Atlas").font(.system(size: 19, weight: .bold, design: .rounded))
             }.padding(.horizontal, 12).padding(.bottom, 12)
             ScrollView {
             VStack(alignment: .leading, spacing: 4) {
@@ -185,7 +186,7 @@ struct AtlasRail: View {
                     HStack(spacing: 12) {
                         Image(systemName: pane.symbol).font(.system(size: 16, weight: .medium))
                             .foregroundStyle(pane.light).frame(width: 21)
-                        Text(pane.rawValue).font(.system(size: 14, weight: active ? .semibold : .regular))
+                        StudioText("sidebar.label." + pane.rawValue, pane.rawValue).font(.system(size: 14, weight: active ? .semibold : .regular))
                         Spacer()
                     }.padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
                         .background {
@@ -198,6 +199,7 @@ struct AtlasRail: View {
                             }
                         }
                 }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                    .studioElement("sidebar.tab." + pane.rawValue, pane.rawValue + " tab")
                     .onHover { inside in
                         if inside { hover.pane = pane }
                         else if hover.pane == pane { hover.pane = nil }
@@ -228,7 +230,7 @@ struct AtlasRail: View {
                     Text(preferences.notice == nil ? "Settings" : "Update available")
                     Spacer()
                     if preferences.notice != nil { Circle().fill(.teal).frame(width: 7, height: 7) }
-                }.padding(.horizontal, 12).frame(height: 32).contentShape(Rectangle())
+                }.padding(.horizontal, 12).frame(height: 32).contentShape(Rectangle()).studioElement("sidebar.settings", "Settings")
             }.buttonStyle(.plain)
             Button {
                 preferences.page = .account
@@ -247,14 +249,14 @@ struct AtlasRail: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: item.icon).foregroundStyle(Color.mint).frame(width: 21)
-                Text(item.rawValue).font(.system(size: 14, weight: active ? .semibold : .regular))
+                StudioText("sidebar.label." + item.rawValue, item.rawValue).font(.system(size: 14, weight: active ? .semibold : .regular))
                 Spacer()
             }.padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
              .background(RoundedRectangle(cornerRadius: 12).fill(active ? Color.teal.opacity(0.34) : .clear))
-        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : []).studioElement("sidebar.tab." + item.rawValue, item.rawValue + " tab")
     }
     private func heading(_ title: String) -> some View {
-        Text(title.uppercased()).font(.system(size: 10, weight: .bold)).tracking(1.3)
+        StudioText("sidebar.section." + title, title.uppercased()).font(.system(size: 10, weight: .bold)).tracking(1.3)
             .foregroundStyle(.white.opacity(0.55)).padding(.leading, 14).padding(.bottom, 5)
     }
     private func shortcut(_ label: String, _ symbol: String, _ path: String) -> some View {
@@ -264,6 +266,6 @@ struct AtlasRail: View {
                 Text(label)
                 Spacer()
             }.padding(.horizontal, 12).frame(height: 33).contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.78)).help("Review " + path)
+        }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.78)).help("Review " + path).studioElement("shortcut." + label, label)
     }
 }

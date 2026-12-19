@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 import Darwin
 import IOKit.ps
@@ -260,7 +261,7 @@ private struct ResourceTiles: View {
             }
         }
         .padding(12)
-        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 13))
+        .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 13)).studioElement("performance.tile.\(title)", "\(title)")
     }
 }
 
@@ -269,13 +270,13 @@ struct PerformancePane: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
-                Text("Performance").font(.largeTitle.bold())
+                Text("Performance").font(.largeTitle.bold()).studioElement("performance.title", "Performance heading")
                 ResourceTiles(model: model, compact: false)
                 Divider()
                 Text("Maintenance").font(.title2.bold())
                 HStack {
-                    Button("Check startup files") { model.inspect(true) }
-                    Button("Reload Quick Look…") { model.confirm = true }
+                    Button("Check startup files") { model.inspect(true) }.studioElement("performance.startup", "Startup check")
+                    Button("Reload Quick Look…") { model.confirm = true }.studioElement("performance.preview", "Preview refresh")
                 }.disabled(!model.activity.isEmpty)
                 if !model.activity.isEmpty {
                     HStack { ProgressView().controlSize(.small); Text(model.activity) }

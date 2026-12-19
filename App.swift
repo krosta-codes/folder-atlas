@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 import AppKit
 
@@ -22,6 +23,7 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
     var body: some Scene {
         Window("Folder Atlas", id: "main") {
             Explorer(model: model, preferences: preferences).frame(minWidth: 854, minHeight: 590)
+                .studioRoot(model.tool?.rawValue ?? model.pane.rawValue)
         }.defaultSize(width: 1020, height: 694)
         .windowStyle(.hiddenTitleBar)
         .commands { AtlasCommands(preferences: preferences, model: model) }
@@ -203,7 +205,7 @@ struct Explorer: View {
     var body: some View {
         let motion: Animation? = reduced || reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .easeInOut(duration: 0.32)
         HStack(spacing: 0) {
-            AtlasRail(model: model, preferences: preferences).disabled(model.smartJob != nil || model.job != nil)
+            AtlasRail(model: model, preferences: preferences).studioElement("rail", "Sidebar").disabled(model.smartJob != nil || model.job != nil)
             VStack(spacing: 0) {
                 HStack(spacing: 14) {
                     if model.tool == nil && !model.trail.isEmpty {
@@ -211,20 +213,20 @@ struct Explorer: View {
                             Image(systemName: "chevron.left").frame(width: 20)
                         }.disabled(model.trail.count < 2).keyboardShortcut("[").help("Back").accessibilityLabel("Back")
                     }
-                    Text(model.tool?.rawValue ?? model.pane.rawValue).font(.system(size: 18, weight: .semibold, design: .rounded))
+                    StudioText("title." + (model.tool?.rawValue ?? model.pane.rawValue), model.tool?.rawValue ?? model.pane.rawValue).font(.system(size: 18, weight: .semibold, design: .rounded))
                     Spacer()
                     if model.tool == nil && !model.trail.isEmpty {
                         Button { model.scan(model.trail) } label: { Label("Rescan", systemImage: "arrow.clockwise") }
-                            .disabled(model.job != nil).keyboardShortcut("r")
+                            .disabled(model.job != nil).keyboardShortcut("r").studioElement("toolbar.rescan", "Rescan")
                     }
                     if model.tool == nil, let root = model.trail.last, root.path != "/" {
                         Button("Scan My Mac", action: model.scanMac).disabled(model.job != nil)
                     }
                     if model.tool == nil {
                         Button(action: model.choose) { Label("Choose Folder…", systemImage: "folder.badge.plus") }
-                            .keyboardShortcut("o")
+                            .keyboardShortcut("o").studioElement("toolbar.folder", "Choose folder")
                     }
-                }.controlSize(.large).padding(.horizontal, 26).frame(height: 66)
+                }.controlSize(.large).padding(.horizontal, 26).frame(height: 66).studioElement("toolbar", "Toolbar")
                 ZStack {
                     Group {
                         if let job = model.smartJob {
@@ -244,6 +246,7 @@ struct Explorer: View {
                                 .padding(.bottom, 42)
                         }
                     }.id(model.tool?.rawValue ?? model.pane.rawValue)
+                        .studioElement("screen." + (model.tool?.rawValue ?? model.pane.rawValue), "Content area")
                         .transition(motion == nil ? .identity : .opacity.combined(with: .offset(y: 9)))
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -297,7 +300,7 @@ struct Explorer: View {
             if model.pane == .overview && total > 0 && !model.stale {
                 StorageMap(rows: rows, allocated: disk, open: open).frame(height: 60)
             }
-        }.padding(18).atlasPanel()
+        }.padding(18).atlasPanel().studioElement("storage.summary", "Storage summary")
         if model.stale && (model.pane == .overview || model.largest) {
             Spacer()
             Text("Files changed since the scan. Rescan to update this view.")

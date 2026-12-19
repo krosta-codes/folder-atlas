@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 import AppKit
 import Darwin
@@ -76,7 +77,7 @@ struct DeveloperPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("Developer storage", systemImage: "hammer.fill").font(.title2.bold())
+                Label("Developer storage", systemImage: "hammer.fill").font(.title2.bold()).studioElement("developer.title", "Developer storage")
                 Spacer()
                 if let job = model.job {
                     ProgressView().controlSize(.small)
@@ -85,10 +86,10 @@ struct DeveloperPane: View {
                     ProgressView().controlSize(.small)
                     Button("Stop") { task.cancel() }
                 } else {
-                    Button("Measure storage") { model.run() }.buttonStyle(.borderedProminent)
+                    Button("Measure storage") { model.run() }.buttonStyle(.borderedProminent).studioElement("developer.measure", "Measure storage")
                 }
             }
-            Text("Check Xcode, npm, Homebrew and Docker Desktop in their default locations. Allocated space includes active data. Use each tool to manage its own stores.").foregroundStyle(.secondary)
+            Text("Check Xcode, npm, Homebrew and Docker Desktop in their default locations. Allocated space includes active data. Use each tool to manage its own stores.").foregroundStyle(.secondary).studioElement("developer.help", "Store guidance")
             ScrollView {
                 ForEach(model.stores) { store in
                     VStack(alignment: .leading, spacing: 8) {

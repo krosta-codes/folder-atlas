@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 import Darwin
 import ImageIO
@@ -244,7 +245,7 @@ struct SimilarPane: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Similar Photos").font(.largeTitle.bold())
+                    Text("Similar Photos").font(.largeTitle.bold()).studioElement("photos.title", "Similar Photos")
                     Text(review.status).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -252,7 +253,7 @@ struct SimilarPane: View {
                     ProgressView().controlSize(.small)
                     Button("Stop") { task.cancel() }
                 } else {
-                    Button("Choose Folder…", action: review.choose).buttonStyle(.borderedProminent)
+                    Button("Choose Folder…", action: review.choose).buttonStyle(.borderedProminent).studioElement("photos.folder", "Choose a folder")
                 }
             }
             Divider()

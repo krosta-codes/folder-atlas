@@ -1,3 +1,4 @@
+import InterfaceStudio
 import SwiftUI
 import UserNotifications
 import Charts
@@ -97,7 +98,7 @@ struct AutomationPane: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Label("Storage watch", systemImage: "waveform.path.ecg").font(.title.bold()).foregroundStyle(.mint)
+                Label("Storage watch", systemImage: "waveform.path.ecg").font(.title.bold()).foregroundStyle(.mint).studioElement("watch.title", "Storage watch")
                 Text(monitor.free.map { $0.formatted(.byteCount(style: .file)) + " available" } ?? "Capacity unavailable").font(.title2)
                 Picker("Alert below", selection: $threshold) {
                     Text("Off").tag(0)
@@ -111,11 +112,11 @@ struct AutomationPane: View {
                     Text("Weekly").tag(168)
                 }.pickerStyle(.segmented)
                 Text("Turning this on starts a metadata scan when due, including the first time. Results go to Activity if history is enabled. Scans wait during Low Power Mode. No files are moved.").foregroundStyle(.secondary)
-                Toggle("Notify when a scheduled scan finishes", isOn: $notice)
-                Toggle("Keep the monitor in the menu bar", isOn: $menu)
+                Toggle("Notify when a scheduled scan finishes", isOn: $notice).studioElement("watch.notify", "Notifications")
+                Toggle("Keep the monitor in the menu bar", isOn: $menu).studioElement("watch.menu", "Menu bar toggle")
                 if let job = monitor.running { HStack { ProgressView().controlSize(.small); Button("Stop scheduled scan") { job.cancel() } } }
                 Text(monitor.note).foregroundStyle(.secondary)
-                Button("Notification permissions") { monitor.authorize() }
+                Button("Notification permissions") { monitor.authorize() }.studioElement("watch.permissions", "Permissions")
             }.padding(24).atlasPanel()
         }
         .onAppear { monitor.refresh() }
