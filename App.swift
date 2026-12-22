@@ -7,6 +7,19 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
         if let icon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap(NSImage.init(contentsOf:)) {
             NSApp.applicationIconImage = icon
         }
+        let center = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.willCloseNotification, UserDefaults.didChangeNotification] {
+            // Next main-queue turn, so a closing window no longer counts as visible.
+            center.addObserver(forName: name, object: nil, queue: nil) { _ in
+                DispatchQueue.main.async { Presence.refresh() }
+            }
+        }
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard Presence.keepsRunning(monitor: Presence.monitor, sender: Presence.quitSender()) else { return .terminateNow }
+        Presence.closeToMenuBar()
+        return .terminateCancel
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

@@ -9,9 +9,10 @@ swiftc -O -parse-as-library -module-name InterfaceStudio -emit-library -static -
     -o .build/libInterfaceStudio.a
 swiftc Packages/InterfaceStudio/Sources/InterfaceStudio/*.swift tests/StudioCheck.swift -o .build/StudioCheck
 .build/StudioCheck
-for unit in Discovery Developer Platform NativeAccount Version Rule Duplicate Trash Review Records Health Monitor Visual Applications Protection Cloud Targeted Guide Releases Library; do
+for unit in Presence Discovery Developer Platform NativeAccount Version Rule Duplicate Trash Review Records Health Monitor Visual Applications Protection Cloud Targeted Guide Releases Library; do
     case "$unit" in
       Discovery) sources="Scan.swift Rules.swift FileRequest.swift" ;;
+      Presence) sources=Presence.swift ;;
       Developer) sources="Scan.swift Developer.swift" ;;
       Platform) sources="Version.swift PlatformKit.swift" ;;
       NativeAccount) sources=NativeAccount.swift ;;
@@ -62,6 +63,6 @@ fi
 if [ -n "${ATLAS_KROSTA_PUBLIC_CLIENT_ID:-}" ]; then
     plutil -insert KrostaPublicClientID -string "$ATLAS_KROSTA_PUBLIC_CLIENT_ID" "$app/Contents/Info.plist"
 fi
-swiftc -I .build -L .build -lInterfaceStudio -O LocalUpdate.swift FileRequest.swift Automation.swift Discovery.swift Developer.swift PlatformKit.swift NativeAccount.swift Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift ReviewPane.swift StorageMap.swift AtlasStyle.swift ScanView.swift Preferences.swift Version.swift Tools.swift Applications.swift Records.swift Visual.swift Health.swift Monitor.swift LibraryReview.swift Protection.swift Guide.swift Targeted.swift Releases.swift Cloud.swift App.swift -o "$app/Contents/MacOS/FolderAtlas"
+swiftc -I .build -L .build -lInterfaceStudio -O Presence.swift LocalUpdate.swift FileRequest.swift Automation.swift Discovery.swift Developer.swift PlatformKit.swift NativeAccount.swift Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift ReviewPane.swift StorageMap.swift AtlasStyle.swift ScanView.swift Preferences.swift Version.swift Tools.swift Applications.swift Records.swift Visual.swift Health.swift Monitor.swift LibraryReview.swift Protection.swift Guide.swift Targeted.swift Releases.swift Cloud.swift App.swift -o "$app/Contents/MacOS/FolderAtlas"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

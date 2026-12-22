@@ -21,7 +21,7 @@ The assistant works offline by default. AI_PROVIDER optionally selects a model. 
 
 ## Dock and menu bar
 
-Open Folder Atlas from Applications. The folder and gear icon opens a dashboard. The storage ring shows used capacity. CPU history, active memory, battery, network traffic, available protection checks and recent activity have their own cards. Hover to reveal shortcuts. Click a card to open its tool. The shield describes available checks and makes no live malware assessment. The Smart Scan shortcut opens the scan page. Use the bell for storage alerts and the gear for settings. Closing the window keeps the monitor available. Choose Quit to exit. To hide it, turn off Show resource monitor in menu bar under Settings, General. This preference is on by default.
+Open Folder Atlas from Applications. The folder and gear icon opens a dashboard. The storage ring shows used capacity. CPU history, active memory, battery, network traffic, available protection checks and recent activity have their own cards. Hover to reveal shortcuts. Click a card to open its tool. The shield describes available checks and makes no live malware assessment. The Smart Scan shortcut opens the scan page. Use the bell for storage alerts and the gear for settings. The Dock icon shows only while a window is open. Closing the window, Command-Q and Quit in the Dock keep the menu bar icon running. To exit, use the power button in the dashboard or Option-Command-Q. To hide the menu bar icon, turn off Show resource monitor in menu bar under Settings, General. This preference is on by default.
 
 ## Developer mode
 

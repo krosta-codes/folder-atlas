@@ -286,6 +286,7 @@ struct AtlasMonitorMenu: View {
                 preferences.notice = nil
                 preferences.check(busy: owner.busy || monitor.running != nil, manual: true)
             }
+            NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
             openSettings()
             return
@@ -298,6 +299,7 @@ struct AtlasMonitorMenu: View {
         case .scan: owner.tool = .smart
         case .main: break
         }
+        NSApp.setActivationPolicy(.regular)
         openWindow(id: "main")
         NSApp.activate(ignoringOtherApps: true)
     }

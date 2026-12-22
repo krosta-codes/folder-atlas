@@ -45,7 +45,16 @@ struct AtlasCommands: Commands {
     @ObservedObject var preferences: Preferences
     @ObservedObject var model: Model
     @Environment(\.openWindow) private var openWindow
+    @AppStorage("atlasMonitor") private var monitor = true
     var body: some Commands {
+        CommandGroup(replacing: .appTermination) {
+            if monitor {
+                Button("Close to Menu Bar") { Presence.closeToMenuBar() }.keyboardShortcut("q")
+                Button("Quit Folder Atlas Completely") { NSApp.terminate(nil) }.keyboardShortcut("q", modifiers: [.command, .option])
+            } else {
+                Button("Quit Folder Atlas") { NSApp.terminate(nil) }.keyboardShortcut("q")
+            }
+        }
         StudioCommands { openWindow(id: "main") }
         CommandGroup(after: .appInfo) {
             Button("Check for Updates…") {
