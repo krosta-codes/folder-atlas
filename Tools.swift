@@ -50,29 +50,7 @@ struct ToolPane: View {
         case .activity: ActivityPane()
         case .assistant: AssistantPane(model: model)
         case .bubbles:
-            if model.stale {
-                Button("Rescan to refresh map") { model.mapGo(model.trail) }
-            } else if let report = model.result, let root = model.trail.last {
-                VStack(spacing: 10) {
-                    HStack {
-                        Button { model.mapGo(Array(model.trail.dropLast())) } label: { Label("Back", systemImage: "chevron.left") }
-                            .disabled(model.trail.count < 2)
-                        Text(root.path == "/" ? "My Mac" : root.lastPathComponent).font(.headline).lineLimit(1)
-                        Spacer()
-                        Button("Choose Folder…") { model.choose() }
-                        Button("List") { model.tool = nil; model.pane = .overview }
-                    }
-                    AtlasBubbles(rows: report.rows, allocated: model.allocated) { entry in
-                        if entry.folder { model.mapGo(model.trail + [entry.url]) }
-                        else { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
-                    }
-                }.padding(16).atlasPanel()
-            } else {
-                VStack {
-                    AtlasIntro(pane: .overview, message: model.error ?? "See your largest folders as circles. Select one to explore inside.", label: "Scan My Mac") { model.mapGo([startupDisk]) }
-                    Button("Choose Folder…") { model.choose() }.padding(.top)
-                }
-            }
+            SpaceMapPane(model: model)
         case .browser: LibraryReviewPane(kind: "browser")
         case .cloud: LibraryReviewPane(kind: "cloud")
         case .mail: LibraryReviewPane(kind: "mail")

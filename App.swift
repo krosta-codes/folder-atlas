@@ -75,9 +75,58 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
     @Published var smartJob: Task<SmartResult, Error>?
     @Published var stage = "Mapping storage"
 
-    func mapGo(_ path: [URL]) {
-        scan(path)
+    @Published private(set) var atlas: FolderIndex?
+    @Published private(set) var mapTrail: [URL] = []
+    @Published private(set) var mapStale = false
+    @Published private(set) var mapPending: URL?
+    private var mapJob: Task<Report, Error>?
+
+    /// Moves inside the finished scan. Only folders too small for the index are measured on demand.
+    func mapOpen(_ path: [URL]) {
+        guard let target = path.last, let index = atlas else { return }
+        mapJob?.cancel()
+        mapPending = nil
+        if index.node(target) != nil { mapTrail = path; return }
+        mapPending = target
+        let work = Task.detached(priority: .userInitiated) { try measure(target, indexFrom: 0) }
+        mapJob = work
+        Task {
+            let found = try? await work.value.folders
+            guard mapPending == target else { return }
+            mapPending = nil
+            guard let found, atlas?.root == index.root else { return }
+            atlas?.nodes.merge(found.nodes) { old, _ in old }
+            mapTrail = path
+        }
+    }
+
+    func mapScan(_ root: URL) {
+        scan([root])
         tool = .bubbles
+    }
+
+    func mapChoose() {
+        guard let url = pickFolder() else { return }
+        if let atlas, atlas.node(url) != nil { mapOpen(atlas.trail(to: url)) } else { mapScan(url) }
+    }
+
+    /// The overview works on complete reports, so it measures the folder unless it already shows it.
+    func mapList() {
+        if trail.last != mapTrail.last || result == nil { scan(mapTrail) }
+        tool = nil
+        pane = .overview
+    }
+
+    private func adopt(_ index: FolderIndex?) {
+        guard let index else { return }
+        // Opening a subfolder in the overview must not replace the larger map.
+        if let atlas, atlas.root != index.root, atlas.node(index.root) != nil { return }
+        mapJob?.cancel()
+        mapPending = nil
+        let keep = atlas?.root == index.root && mapTrail.allSatisfy { index.node($0) != nil }
+        atlas = index
+        mapStale = false
+        if !keep { mapTrail = [index.root] }
     }
 
     func startSmart(_ compare: Bool) {
@@ -116,6 +165,7 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
                 cleanup.report = value.cleanup
                 duplicates.report = value.duplicates
                 result = value.storage
+                adopt(value.storage.folders)
                 smart = value
                 Records().record(ActivityRecord("Startup disk", value.storage.files, value.storage.total))
             case .failure(let failure): error = failure is CancellationError ? "Scan stopped" : failure.localizedDescription
@@ -131,6 +181,7 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
     func cleanupMoved(_ url: URL) {
         Records().learn(url, delta: 1)
         stale = result != nil
+        mapStale = atlas != nil
         if duplicates.report?.items.contains(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) == true {
             duplicates = ReviewState()
         }
@@ -167,7 +218,7 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
                 self.progress = value
             }
         }
-        let work = Task.detached(priority: .userInitiated) { try measure(root, progress: update) }
+        let work = Task.detached(priority: .userInitiated) { try measure(root, indexFrom: FolderIndex.floor, progress: update) }
         job = work
         Task {
             let response = await work.result
@@ -177,6 +228,7 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
             case .success(let report):
                 diskRows = report.rows.sorted { $0.allocated == $1.allocated ? $0.url.path < $1.url.path : $0.allocated > $1.allocated }
                 result = report
+                adopt(report.folders)
                 Records().record(ActivityRecord(root.path == "/" ? "Startup disk" : "Folder", report.files, report.total))
             case .failure(let failure): error = failure is CancellationError ? "Scan stopped" : failure.localizedDescription
             }
@@ -197,16 +249,19 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
     }
 
     func choose() {
+        guard let url = pickFolder() else { return }
+        let selected = pane
+        scan([url])
+        pane = selected
+    }
+
+    private func pickFolder() -> URL? {
         let picker = NSOpenPanel()
         picker.canChooseFiles = false
         picker.canChooseDirectories = true
         picker.allowsMultipleSelection = false
         picker.prompt = "Measure"
-        if picker.runModal() == .OK, let url = picker.url {
-            let selected = pane
-            scan([url])
-            pane = selected
-        }
+        return picker.runModal() == .OK ? picker.url : nil
     }
 
 }

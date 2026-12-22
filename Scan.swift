@@ -37,7 +37,62 @@ func skipSystemBranch(parent: String, name: String) -> Bool {
     }
 }
 
+struct FolderRow: Sendable {
+    let name: String
+    let folder: Bool
+    let bytes: Int64
+    let allocated: Int64
+}
+
+struct FolderNode: Sendable {
+    let bytes: Int64
+    let allocated: Int64
+    let files: Int
+    /// Items with measured bytes, including those too small to keep in rows.
+    let items: Int
+    let rows: [FolderRow]
+
+    init(_ sum: FolderSum, _ children: [FolderRow]) {
+        bytes = sum.bytes
+        allocated = sum.allocated
+        files = sum.files
+        items = children.count
+        // The map draws the largest items. Leaving out the rest keeps a full disk small in memory.
+        rows = Array(children.filter { $0.bytes >= sum.bytes / 1000 || $0.allocated >= sum.allocated / 1000 }
+            .sorted { max($0.bytes, $0.allocated) == max($1.bytes, $1.allocated) ? $0.name < $1.name : max($0.bytes, $0.allocated) > max($1.bytes, $1.allocated) }
+            .prefix(40))
+    }
+
+    func entries(in folder: URL) -> [Entry] {
+        rows.map { Entry(url: folder.appendingPathComponent($0.name, isDirectory: $0.folder), folder: $0.folder, bytes: $0.bytes, allocated: $0.allocated) }
+    }
+}
+
+struct FolderSum {
+    var bytes: Int64 = 0
+    var allocated: Int64 = 0
+    var files = 0
+}
+
+/// Folder sizes from one scan, kept in memory so the map can move between levels without scanning again.
+struct FolderIndex: Sendable {
+    static let floor: Int64 = 10_000_000
+    let root: URL
+    var nodes: [String: FolderNode] = [:]
+    func node(_ url: URL) -> FolderNode? { nodes[url.path] }
+
+    /// Folders from the scanned root down to the given one.
+    func trail(to url: URL) -> [URL] {
+        var path = [url]
+        while let first = path.first, first.path != root.path, first.path != "/" {
+            path.insert(first.deletingLastPathComponent(), at: 0)
+        }
+        return path.first?.path == root.path ? path : [root]
+    }
+}
+
 struct Report: Sendable {
+    var folders: FolderIndex?
     var unreadable = 0
     var rows: [Entry] = []
     var skipped = 0
@@ -79,7 +134,7 @@ struct DirectoryScope {
     }
 }
 
-func measure(_ root: URL, systemScan: Bool = false,
+func measure(_ root: URL, systemScan: Bool = false, indexFrom: Int64? = nil,
              progress: ((ScanProgress) -> Void)? = nil, include: ((URL) -> Bool)? = nil,
              visitFile: ((URL, stat) throws -> Void)? = nil, didMeasure: ((Int) -> Void)? = nil) throws -> Report {
     var scope = DirectoryScope()
@@ -98,19 +153,24 @@ func measure(_ root: URL, systemScan: Bool = false,
     }
     var linked = Set<FileIdentity>()
 
-    func visit(_ directory: UnsafeMutablePointer<DIR>, at url: URL, rowIndex: Int?) throws {
+    var folders = FolderIndex(root: root)
+
+    @discardableResult
+    func visit(_ directory: UnsafeMutablePointer<DIR>, at url: URL, rowIndex: Int?) throws -> FolderSum {
         defer { closedir(directory) }
+        var sum = FolderSum()
+        var children: [FolderRow] = []
         let fd = dirfd(directory)
         var current = stat()
         guard fstat(fd, &current) == 0 else {
             report.unreadable += 1
             if rowIndex == nil { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
             report.skipped += 1
-            return
+            return sum
         }
         guard scope.enter(device: current.st_dev, inode: current.st_ino) else {
             report.skipped += 1
-            return
+            return sum
         }
         let branch = system ? String(url.path.dropFirst(systemScan ? root.path.count : 0)) : ""
         let parent = branch.isEmpty ? "/" : branch
@@ -174,7 +234,13 @@ func measure(_ root: URL, systemScan: Bool = false,
                     report.skipped += 1
                     continue
                 }
-                try visit(next, at: child, rowIndex: index)
+                let inner = try visit(next, at: child, rowIndex: index)
+                sum.bytes += inner.bytes
+                sum.allocated += inner.allocated
+                sum.files += inner.files
+                if indexFrom != nil && (inner.bytes > 0 || inner.allocated > 0) {
+                    children.append(FolderRow(name: name, folder: true, bytes: inner.bytes, allocated: inner.allocated))
+                }
                 continue
             }
             if info.st_nlink > 1 {
@@ -188,6 +254,12 @@ func measure(_ root: URL, systemScan: Bool = false,
             if blocks < 0 { report.unknownAllocated += 1 }
             report.rows[index].bytes += bytes
             report.rows[index].allocated += allocated
+            sum.bytes += bytes
+            sum.allocated += allocated
+            sum.files += 1
+            if indexFrom != nil && (bytes > 0 || allocated > 0) {
+                children.append(FolderRow(name: name, folder: false, bytes: bytes, allocated: allocated))
+            }
             report.files += 1
             live.files += 1
             live.bytes += bytes
@@ -202,9 +274,14 @@ func measure(_ root: URL, systemScan: Bool = false,
             let position = report.largest.firstIndex { precedes(file, $0) } ?? report.largest.count
             report.largest.insert(file, at: position)
         }
+        if let indexFrom, rowIndex == nil || max(sum.bytes, sum.allocated) >= indexFrom {
+            folders.nodes[url.path] = FolderNode(sum, children)
+        }
+        return sum
     }
 
     try visit(openDirectory(AT_FDCWD, root.path), at: root, rowIndex: nil)
+    if indexFrom != nil { report.folders = folders }
     report.rows.sort(by: precedes)
     try Task.checkCancellation()
     publish(root, force: true)

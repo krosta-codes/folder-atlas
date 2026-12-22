@@ -63,6 +63,6 @@ fi
 if [ -n "${ATLAS_KROSTA_PUBLIC_CLIENT_ID:-}" ]; then
     plutil -insert KrostaPublicClientID -string "$ATLAS_KROSTA_PUBLIC_CLIENT_ID" "$app/Contents/Info.plist"
 fi
-swiftc -I .build -L .build -lInterfaceStudio -O Presence.swift LocalUpdate.swift FileRequest.swift Automation.swift Discovery.swift Developer.swift PlatformKit.swift NativeAccount.swift Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift ReviewPane.swift StorageMap.swift AtlasStyle.swift ScanView.swift Preferences.swift Version.swift Tools.swift Applications.swift Records.swift Visual.swift Health.swift Monitor.swift LibraryReview.swift Protection.swift Guide.swift Targeted.swift Releases.swift Cloud.swift App.swift -o "$app/Contents/MacOS/FolderAtlas"
+swiftc -I .build -L .build -lInterfaceStudio -O Presence.swift LocalUpdate.swift FileRequest.swift Automation.swift Discovery.swift Developer.swift PlatformKit.swift NativeAccount.swift Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift ReviewPane.swift StorageMap.swift AtlasStyle.swift ScanView.swift Preferences.swift Version.swift Tools.swift Applications.swift Records.swift Visual.swift SpaceMap.swift Health.swift Monitor.swift LibraryReview.swift Protection.swift Guide.swift Targeted.swift Releases.swift Cloud.swift App.swift -o "$app/Contents/MacOS/FolderAtlas"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

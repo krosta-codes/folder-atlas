@@ -11,7 +11,7 @@ Without a custom folder, Cleanup checks user caches, logs and Downloads. Duplica
 
 ## Smart Scan and tools
 
-Smart Scan combines storage and cleanup. Duplicate comparison requires opting in for each run. Activity can retain up to 100 summaries without file paths. Space Map explores large folders. Similar Photos compares local images in a chosen folder and offers Finder review.
+Smart Scan combines storage and cleanup. Duplicate comparison requires opting in for each run. Activity can retain up to 100 summaries without file paths. Space Map uses one scan for all levels: open circles, go back or jump along the path without scanning again. Folders under 10 MB are measured when opened. The map stays in memory until you rescan or quit. Similar Photos compares local images in a chosen folder and offers Finder review.
 
 Applications lists apps and possible leftovers. Confirmed removal moves the app to Trash. For eligible signed apps, you can separately choose exact bundle identifier matches in caches, logs, saved state and preferences. Removing preferences can reset settings. Documents and Application Support stay in place. Update checks ask before contacting eligible publisher feeds. Install through each publisher or the App Store. Performance includes a menu bar monitor, startup item review and optional Quick Look cache refresh. Protection checks signatures and can run a separately installed ClamAV scanner on demand.
 

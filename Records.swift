@@ -52,7 +52,7 @@ struct SmartResult: Sendable {
 }
 
 func smartScan(root: URL, compare: Bool, progress: @escaping @Sendable (String, ScanProgress) -> Void) throws -> SmartResult {
-    let storage = try measure(root, progress: { progress("Mapping storage", $0) })
+    let storage = try measure(root, indexFrom: FolderIndex.floor, progress: { progress("Mapping storage", $0) })
     func phase(_ duplicates: Bool) throws -> ReviewReport? {
         try Task.checkCancellation()
         let title = duplicates ? "Checking duplicates" : "Finding old files"

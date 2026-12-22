@@ -151,6 +151,22 @@ import Darwin
         precondition(ranking.largest.allSatisfy { !$0.folder })
         precondition(ranking.largest.map(\.bytes) == [Int64(150)] + (52...150).reversed().map { Int64($0) })
         precondition(ranking.largest.first?.url.lastPathComponent == "another")
+        let indexed = try measure(root, indexFrom: 0)
+        guard let index = indexed.folders else { fatalError("Missing folder index") }
+        let plain = try measure(root)
+        precondition(indexed.total == plain.total && index.node(root)?.bytes == indexed.total)
+        for folder in [many, deep] {
+            let single = try measure(folder)
+            guard let node = index.node(folder) else { fatalError("Folder missing from index") }
+            precondition(node.bytes == single.total && node.allocated == single.allocated && node.files == single.files)
+            precondition(node.entries(in: folder).allSatisfy { $0.url.deletingLastPathComponent().path == folder.path })
+        }
+        precondition(index.node(many)!.items == 77 && index.node(many)!.rows.count == 40 && index.node(many)!.rows[0].name == "deep")
+        precondition(index.trail(to: deep).map(\.lastPathComponent) == [root.lastPathComponent, "many", "deep"])
+        let coarse = try measure(root, indexFrom: 1_000_000_000).folders!
+        precondition(coarse.nodes.count == 1 && coarse.node(root)?.bytes == indexed.total)
+        precondition(ranking.folders == nil)
+        print("PASS one indexed scan matches separate folder scans, row limit and size floor")
         print("PASS recursive top 100, stable tie ordering and totals beyond display limit")
     }
 }

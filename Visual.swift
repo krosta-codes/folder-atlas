@@ -49,16 +49,16 @@ private final class FocusDisk: ObservableObject { @Published var url: URL? }
 struct AtlasBubbles: View {
     let rows: [Entry]
     let allocated: Bool
-    let open: (Entry) -> Void
+    let open: (AtlasDisk, CGSize) -> Void
     @StateObject private var focus = FocusDisk()
     private let colors: [Color] = [.teal, .indigo, .blue, .purple, .orange, .pink, .mint]
-    private func bubble(_ disk: AtlasDisk, index: Int) -> some View {
+    private func bubble(_ disk: AtlasDisk, index: Int, size: CGSize) -> some View {
         let item = disk.entry
         let color = colors[index % colors.count]
         let label = item.url.lastPathComponent
         let bytes = (allocated ? item.allocated : item.bytes).formatted(.byteCount(style: .file))
         let active = focus.url == item.url
-        return Button { open(item) } label: {
+        return Button { open(disk, size) } label: {
             Circle()
                 .fill(RadialGradient(colors: [color.opacity(0.13), color.opacity(0.48)],
                                      center: .init(x: 0.4, y: 0.3), startRadius: 0, endRadius: disk.radius*1.25))
@@ -92,10 +92,10 @@ struct AtlasBubbles: View {
             ZStack {
                 if disks.isEmpty { Text("No measured bytes").foregroundStyle(.secondary) }
                 ForEach(Array(disks.enumerated()), id: \.element.id) { index, disk in
-                    bubble(disk, index: index)
+                    bubble(disk, index: index, size: proxy.size)
                 }
             }.frame(width: proxy.size.width, height: proxy.size.height)
-        }.padding(9).background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 18))
+        }
     }
 }
 
