@@ -40,12 +40,17 @@ printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-
 [ "$(printf '%s' "$version" | wc -l)" -eq 0 ] || exit 1
 app="Folder Atlas.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" .build
-swiftc -O ../app-icons/main.swift Glyph.swift -o .build/render
-.build/render .build/AppIcon.iconset
-iconutil -c icns .build/AppIcon.iconset -o "$app/Contents/Resources/AppIcon.icns"
+# Glyph.swift is drawn by the app-icons kit. Without that sibling folder the committed icon is used.
+if [ -f ../app-icons/main.swift ]; then
+    swiftc -O ../app-icons/main.swift Glyph.swift -o .build/render
+    .build/render .build/AppIcon.iconset
+    iconutil -c icns .build/AppIcon.iconset -o AppIcon.icns
+fi
+cp AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>CFBundleIconFile</key><string>AppIcon.icns</string>
 <key>CFBundleExecutable</key><string>FolderAtlas</string>
 <key>CFBundleIdentifier</key><string>local.folderatlas</string>

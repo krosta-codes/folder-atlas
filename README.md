@@ -1,86 +1,91 @@
+<p align="center"><img src="docs/icon.png" width="128" alt=""></p>
+
 # Folder Atlas
-Class: personal · Mac only · AI: yes · rung 1
 
-Select Scan My Mac to measure accessible startup disk files, or use Choose Folder for a narrower scope. Open a colored segment to explore it or select Largest files to see the top 100 regular files recursively. Click a file to reveal it in Finder. Filter names applies to the current list. Totals and the map cover the full scan.
+Class: personal · Mac only · AI: yes · rung 2
 
-## Scan scope
+**Shows what is eating your Mac's disk as circles you can fly into, and never deletes anything behind your back.**
 
-The startup scan reads file metadata, respects macOS access controls and skips mounted drives, virtual device paths, virtual memory files and the alternate APFS data view. Unreadable entries are reported. The animation shows activity while the file count and byte total come from traversal. Stop cancels work without moving anything. Scans begin on demand.
+![Space Map with sample folders](docs/space-map.png)
 
-Without a custom folder, Cleanup checks user caches, logs and Downloads. Duplicates compares eligible local files across Desktop, Documents, Downloads, Pictures, Movies and Music after explicit activation. Missing or inaccessible locations may be skipped.
+[![License](https://img.shields.io/badge/license-Apache--2.0-black)](LICENSE) ![Platform](https://img.shields.io/badge/platform-macOS%2015%2B-black) [![Release](https://img.shields.io/github/v/release/krosta-codes/folder-atlas)](https://github.com/krosta-codes/folder-atlas/releases)
 
-## Smart Scan and tools
+## Why this exists
 
-Smart Scan combines storage and cleanup. Duplicate comparison requires opting in for each run. Activity can retain up to 100 summaries without file paths. Space Map uses one scan for all levels: open circles, go back or jump along the path without scanning again. Folders under 10 MB are measured when opened. The map stays in memory until you rescan or quit. Similar Photos compares local images in a chosen folder and offers Finder review.
+I wanted to click through my disk without waiting. My own first version started a new scan on every single click, which got old fast. Now one scan covers everything, and moving between folders is just a zoom.
 
-Applications lists apps and possible leftovers. Confirmed removal moves the app to Trash. For eligible signed apps, you can separately choose exact bundle identifier matches in caches, logs, saved state and preferences. Removing preferences can reset settings. Documents and Application Support stay in place. Update checks ask before contacting eligible publisher feeds. Install through each publisher or the App Store. Performance includes a menu bar monitor, startup item review and optional Quick Look cache refresh. Protection checks signatures and can run a separately installed ClamAV scanner on demand.
+## What it does
 
-Browser Privacy, Mail Attachments and AI Models provide inventory and limited single-file Trash actions. Review carefully. Cloud Storage can request removal of a downloaded iCloud copy after checking sync status. The cloud original stays in iCloud.
+- Draws your largest folders as circles. One scan, then you zoom in and out without loading.
+- Lists the 100 largest files, wherever they hide.
+- Suggests old caches, logs and installers. You review each one, and confirmed files go to the Trash.
+- Finds exact duplicates and similar photos. It shows them in Finder and leaves the deleting to you.
+- Sits in the menu bar with free space, CPU, memory, battery and network.
+- Runs without an account, telemetry or AI. A model for the assistant is optional.
 
-The assistant works offline by default. AI_PROVIDER optionally selects a model. See .env.example for variable names. Supply settings through the launch environment. A configured external provider receives your question and summary counts and sizes. Avoid including private details.
+## Install
 
-## Dock and menu bar
+| You need | Why |
+|---|---|
+| macOS 15 or newer | the interface uses newer SwiftUI features |
+| Xcode or its Command Line Tools (`xcode-select --install`) | compiles the app on your Mac |
 
-Open Folder Atlas from Applications. The folder and gear icon opens a dashboard. The storage ring shows used capacity. CPU history, active memory, battery, network traffic, available protection checks and recent activity have their own cards. Hover to reveal shortcuts. Click a card to open its tool. The shield describes available checks and makes no live malware assessment. The Smart Scan shortcut opens the scan page. Use the bell for storage alerts and the gear for settings. The Dock icon shows only while a window is open. Closing the window, Command-Q and Quit in the Dock keep the menu bar icon running. To exit, use the power button in the dashboard or Option-Command-Q. To hide the menu bar icon, turn off Show resource monitor in menu bar under Settings, General. This preference is on by default. The dashboard opens at the right edge of the screen.
+There is no ready-made download, you build it yourself:
 
-Open at login in Settings, General is off by default. When macOS starts the app at login, only the menu bar icon appears, without a window or Dock icon.
+```
+git clone https://github.com/krosta-codes/folder-atlas.git "$HOME/Projects/apps/FolderAtlas"
+cd "$HOME/Projects/apps/FolderAtlas" && ATLAS_RELEASE_REPO=krosta-codes/folder-atlas sh build.sh
+ditto "Folder Atlas.app" "/Applications/Folder Atlas.app" && open "/Applications/Folder Atlas.app"
+```
 
-## Developer mode
+The build runs the test suite on temporary files first. macOS may ask for access to folders such as Documents or Downloads during a scan. If you decline, those folders are counted as unreadable.
 
-Press Option-Command-I or use Settings, General, Inspect Interface. Point at an outlined element and click to inspect it. Option-Command-P selects another element. Use the crosshair to switch between picking and normal navigation. Move the panel to the other side if it covers a target. To pick a menu card, enable picking first, then open the menu bar dashboard. The main window hosts the inspector.
+## Use it
 
-Style previews text on editable labels, scale, position, padding, opacity, backdrop and corner radius. Save style keeps an override on this Mac. Revert cancels the draft. Reset removes the selected override. Use Note to add comments or AI instructions. Copy AI brief in Review includes unresolved feedback and saved visual changes with their Swift source locations. No content is sent automatically. Developer storage remains a separate disk tool.
+1. Open **Space Map** and click **Scan My Mac**. Click a circle to open the folder, Back or Command-[ to return.
+2. Click the folder icon in the menu bar for the dashboard. Closing the window or pressing Command-Q keeps the icon there.
+3. Quit completely with the power button in the dashboard or Option-Command-Q.
 
-The menu dashboard slides in from the right as one finished panel. Reduce Motion, the app's animation preference and Low Power Mode disable the entrance.
+<img src="docs/menu-bar.png" width="320" alt="Menu bar dashboard with sample values">
 
-See [Interface Studio](Packages/InterfaceStudio/README.md) for SwiftUI and AppKit integration.
-
-## Automation and discovery
-
-Automation is off by default. Opt in to daily or weekly startup disk metadata scans, completion notifications and low storage warnings. Checks run while the app runs, including with the menu bar enabled. Scheduled scans respect Low Power Mode. Activity plots logical disk totals. Session caches reuse sorted directory listings and hashes. Each child is checked again. Matching hashes still require byte comparison.
-
-Find Files accepts requests such as “videos over 500 MB older than 90 days” or “files named mix”. Results cover the top 100 accessible local matches across the six personal folders listed above. Use Find files locally in Assistant to reuse text without contacting a model. Ask can send text to a configured provider.
-
-Developer measures common tool stores. Review old Xcode caches, preview Homebrew cleanup, inspect Docker usage or confirm offline npm cache verification. Verification can remove unreferenced cache data. Docker volumes and derived data have no automatic removal. Cloud Storage ranks downloaded files per provider and opens Finder for provider controls. Protection supports opt-in daily definition updates with installed and configured FreshClam.
-
-## Navigation
-
-The sidebar includes Overview, Largest files, Cleanup and Duplicates. Your review results and ignored items stay available when switching tabs within the same scan. Choosing a different folder or rescanning starts a fresh review. The sidebar also offers direct access to Caches, Logs and Downloads. Tab animations switch off when Reduce Motion or Low Power Mode is active.
-
-## Review tools
-
-Cleanup starts with a metadata scan when you click Find Candidates. Shortcuts open Caches, Logs and Downloads. Review flags temporary files unchanged for 14 days in temporary or cache folders, cache files and logs unchanged for 30 days, and installers or disk images directly in Downloads unchanged for 60 days. Age alone cannot tell you whether a file is still needed. Reveal opens Finder. Ignore saves a hash of the path until reset. Review opens the path and reason for a single item. You may also explicitly select up to 100 files, review the list and confirm the batch. Stopping does not undo completed moves. Check the receipt for partial failures. Activity learns category preferences from completed moves and ignores while enabled. Clear history resets these preferences. Use Finder to put it back. A changed file should fail validation. A rename at the instant of the system move remains possible because the Trash API takes a path.
-
-Duplicates runs when you choose Compare Files or explicitly include it in a Smart Scan. It groups eligible local files by size, uses streaming SHA-256 and compares matching files byte for byte. It offers Finder inspection only. Both reviews exclude known cloud locations, protected paths, empty files, symbolic links, hard-linked files and files owned by other users. Custom sync folders can escape name-based filtering. Avoid selecting synced folders. Review a specific local folder within your home directory. Selecting the entire home folder for review is unsupported. Counts reflect eligible entries and excluded paths, including entire skipped subtrees. Inaccessible or changing files may be omitted.
-
-## Settings
-
-Open Settings from the sidebar or press Command-comma. General saves the storage size mode and reduced animations. Privacy can hide folder names during scanning and opens macOS Privacy & Security. Restore Default Preferences resets these controls and automatic checks. It leaves files and system permissions alone.
-
-## Account
-
-On this Mac uses the current macOS user. No network account is required. Preferences are stored per user. Scan results are kept in memory. An optional build with ATLAS_KROSTA_PUBLIC_CLIENT_ID requires a registered native public client, local.folderatlas:/oauth/callback and the folder-atlas or folder-atlas-admin group. Sign-in uses the system browser and PKCE. The identity session lasts at most one hour in memory. No account sync.
+Every tool is described in the [reference](docs/reference.md).
 
 ## Updates
 
-The local build reads VERSION from ~/Projects/apps/FolderAtlas and compares it with the installed version. Check for Updates is in the app menu and the Updates panel. Automatic checks start after 30 seconds, skip active scans and run daily. Turn them off in Settings or run `defaults write local.folderatlas updateCheck -bool false`. A manual check still works. A build with ATLAS_RELEASE_REPO set to a supported krosta-codes repository can also check GitHub for a newer stable release and open it for review. A newer local checkout offers a confirmed rebuild and restart. Distributed builds can verify and install a manually downloaded newer notarized app from the same developer, keeping a backup. Reopen after installing. To rebuild after reviewing newer local source, quit the app and run `./update.sh` from this checkout.
+Built with the command above, the app asks GitHub once a day whether there is a newer release and links to it. To update, quit the app, run `git pull` in the folder and repeat the build and copy steps. Turn the check off under Settings, Updates, or with `defaults write local.folderatlas updateCheck -bool false`.
 
-## Distribution
+## Configuration
 
-A release build requires an explicit ATLAS_RELEASE_REPO. Set DEVELOPER_ID_APPLICATION to a Keychain signing identity and run sh stage-release.sh. Submit submission.zip for notarization separately. After approval run sh finish-release.sh with the printed staging directory. Review the ZIP and SHA-256 before publication. Neither script publishes.
+| Setting | Default | What it does |
+|---|---|---|
+| Show sizes as | Logical | Logical file size or allocated disk blocks |
+| Show resource monitor in menu bar | on | Keeps the app running in the menu bar |
+| Open at login | off | Starts with only the menu bar icon |
+| Automation | off | Scheduled scans and low storage warnings |
+| `AI_PROVIDER` | `none` | Optional model for the assistant, see [.env.example](.env.example) |
 
-## Where it runs
+## Privacy
 
-Local macOS with Swift and the sibling app-icons renderer. No server, login, telemetry or persistent scan database. The build is ad hoc signed for local use.
+| What | Where it goes | Turn it off |
+|---|---|---|
+| Scan results and file names | stay in memory on your Mac | quit the app |
+| Activity history (dates, counts, sizes) | stays on your Mac | Activity, Keep summaries |
+| Update check | a request to GitHub | Settings, Updates |
+| App update lookups | the app's own publisher, only when you ask | do not run it |
+| Assistant questions and summary sizes | your chosen provider, only if you set one | `AI_PROVIDER=none` |
 
-## Run locally
+## Known quirks
 
-Run `sh build.sh` from this folder to execute the temporary-fixture tests, render the icon, compile and verify the app. Launch with `open "Folder Atlas.app"`. No environment variables required.
+- The sizes will not add up to what macOS says. APFS shares blocks between files, and some folders are off limits.
+- The Space Map draws the 14 largest items per folder. The rest is counted below the map.
+- The map lives in memory, so quitting the app means one new scan.
+- The app is signed only for your own Mac. After a rebuild, macOS may ask for folder access again.
+- Menu bar managers can hide the icon, especially when the app is not in `/Applications`.
+- The Protection page checks signatures and can run ClamAV if you installed it. It is not an antivirus.
 
-## Reading the numbers
+---
 
-Logical sizes count regular file lengths. Allocated sizes estimate filesystem blocks. Shared APFS blocks can contribute to several files. Neither number predicts recoverable space. Each scan counts a hard-linked file once, attributed to the first path visited in sorted depth-first order. Opening a subfolder starts a new scan with a fresh count. Other volumes, repeated directories, symbolic links, special files and inaccessible entries are skipped. Directory metadata is excluded. Scan results can change while files are being written.
-
-## Credit
-
-Built by Jurek Krosta. See LICENSE, NOTICE and TRADEMARK.md.
+Built by [Jurek Krosta](https://jurekkrosta.com) ("AI Slop - aber richtig").
+Licensed under Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).
+The name "Folder Atlas" and the Krosta brand are not covered by the license, see [TRADEMARK.md](TRADEMARK.md).
+Need this built for your shop or team? [Contact](https://jurekkrosta.com).
