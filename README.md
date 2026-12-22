@@ -54,7 +54,9 @@ Every tool is described in the [reference](docs/reference.md).
 
 Built with the command above, the app asks GitHub once a day whether there is a newer release and links to it. To update, quit the app, run `git pull` in the folder and repeat the build and copy steps. Turn the check off under Settings, Updates, or with `defaults write local.folderatlas updateCheck -bool false`.
 
-## Configuration
+## Settings
+
+Open them from the sidebar or with Command-comma.
 
 | Setting | Default | What it does |
 |---|---|---|
@@ -63,6 +65,10 @@ Built with the command above, the app asks GitHub once a day whether there is a 
 | Open at login | off | Starts with only the menu bar icon |
 | Automation | off | Scheduled scans and low storage warnings |
 | `AI_PROVIDER` | `none` | Optional model for the assistant, see [.env.example](.env.example) |
+
+## Account
+
+None needed. The app shows "On this Mac" and keeps its settings for your macOS user.
 
 ## Privacy
 
