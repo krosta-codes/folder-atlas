@@ -96,16 +96,8 @@ private struct MonitorGraph: View {
 }
 
 struct MenuEntrance {
-    static func delay(_ index: Int) -> Double { Double(max(0, min(8, index))) * 0.036 }
     static func animated(reduced: Bool, preference: Bool, lowPower: Bool) -> Bool {
         !reduced && !preference && !lowPower
-    }
-}
-private extension View {
-    func revealTile(_ shown: Bool, _ index: Int) -> some View {
-        self.opacity(shown ? 1 : 0)
-            .offset(x: shown ? 0 : 28, y: shown ? 0 : 7)
-            .animation(shown ? .smooth(duration: 0.29).delay(MenuEntrance.delay(index)) : nil, value: shown)
     }
 }
 
@@ -117,7 +109,6 @@ struct MonitorDashboard: View {
     let suggestion: String
     let scanning: Bool
     var previewHover: MonitorAction? = nil
-    var revealed = true
     let route: (MonitorAction) -> Void
     private let aqua = Color(red: 0.30, green: 0.94, blue: 0.85)
     private let lilac = Color(red: 0.77, green: 0.70, blue: 1.0)
@@ -160,7 +151,6 @@ struct MonitorDashboard: View {
         }
         .accessibilityLabel("\(name), \(value), \(detail)")
         .studioElement("menu." + key.rawValue, name)
-        .revealTile(revealed, [MonitorAction.cpu, .memory, .battery, .network, .protection, .activity].firstIndex(of: key).map { $0 + 1 } ?? 1)
     }
 
     private func gauge(_ level: Double, _ color: Color) -> some View {
@@ -224,7 +214,7 @@ struct MonitorDashboard: View {
                 iconButton("bell.badge", "Storage alerts", .alerts)
                 iconButton("gearshape", "Settings", .settings)
             }.padding(.horizontal, 4).padding(.bottom, 3)
-            storage.studioElement("menu.storage", "Startup disk").revealTile(revealed, 0)
+            storage.studioElement("menu.storage", "Startup disk")
             metrics
             MonitorTile(tint: aqua, hint: "Open Smart Scan", perform: { route(.scan) }, previewHover: previewHover == .scan) { active in
                 HStack(spacing: 11) {
@@ -236,14 +226,14 @@ struct MonitorDashboard: View {
                         .foregroundStyle(Color(red: 0.02, green: 0.15, blue: 0.18))
                         .background(active ? .white : aqua, in: Capsule()).fixedSize()
                 }.frame(height: 37)
-            }.studioElement("menu.scan", "Smart Scan shortcut").revealTile(revealed, 7)
+            }.studioElement("menu.scan", "Smart Scan shortcut")
             HStack {
                 iconButton("arrow.triangle.2.circlepath", "Check for Updates", .updates)
                 Spacer()
                 Button { route(.main) } label: { StudioText("menu.open", "Open Folder Atlas") }.font(.headline).buttonStyle(.plain)
                 Spacer()
                 iconButton("power", "Quit Folder Atlas", .quit)
-            }.padding(.horizontal, 3).padding(.top, 1).revealTile(revealed, 8)
+            }.padding(.horizontal, 3).padding(.top, 1)
         }
         .padding(15).frame(width: 408)
         .foregroundStyle(.white)
@@ -255,19 +245,71 @@ struct MonitorDashboard: View {
             }
         }
         .environment(\.colorScheme, .dark)
-        .offset(x: revealed ? 0 : 108)
-        .opacity(revealed ? 1 : 0)
-        .animation(revealed ? .smooth(duration: 0.28) : nil, value: revealed)
-        .clipped()
-        .allowsHitTesting(revealed)
     }
 }
 
 #if !HEALTH_TEST
-private final class MenuArrival: ObservableObject { @Published var revealed = false }
+/// Keeps the menu bar panel at the right screen edge and slides the finished panel in as one piece.
+/// The window stays put and its whole frame view slides, so no empty backdrop shows ahead of the content.
+/// Moving the window instead makes SwiftUI place it under the icon again.
+private struct RightEdge: NSViewRepresentable {
+    let animate: Bool
+    final class Anchor: NSView {
+        var animate = false
+        private var observers = [NSObjectProtocol]()
+        private var shown = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            func on(_ name: Notification.Name, _ action: @escaping (Anchor) -> Void) {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
+                    if let self { action(self) }
+                })
+            }
+            on(NSWindow.didMoveNotification) { $0.dock() }
+            on(NSWindow.didResizeNotification) { $0.dock() }
+            on(NSWindow.didBecomeKeyNotification) { $0.arrive() }
+            on(NSWindow.didChangeOcclusionStateNotification) { if $0.window?.isVisible == false { $0.shown = false } }
+            if window.isVisible { arrive() } else { dock() }
+        }
+
+        private var target: CGPoint? {
+            guard let window, let screen = window.screen else { return nil }
+            return Presence.docked(window.frame.size, in: screen.visibleFrame)
+        }
+
+        private func dock() {
+            guard let window, let target, window.frame.origin != target else { return }
+            window.setFrameOrigin(target)
+        }
+
+        private func arrive() {
+            dock()
+            guard !shown, let window else { return }
+            shown = true
+            guard animate, let layer = window.contentView?.superview?.layer else { return }
+            let slide = CABasicAnimation(keyPath: "transform.translation.x")
+            slide.fromValue = 72
+            slide.toValue = 0
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0
+            fade.toValue = 1
+            let group = CAAnimationGroup()
+            group.animations = [slide, fade]
+            group.duration = 0.22
+            group.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            layer.add(group, forKey: "arrive")
+        }
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+    }
+    func makeNSView(context: Context) -> Anchor { let view = Anchor(); view.animate = animate; return view }
+    func updateNSView(_ view: Anchor, context: Context) { view.animate = animate }
+}
 
 struct AtlasMonitorMenu: View {
-    @StateObject private var entrance = MenuArrival()
     @Environment(\.accessibilityReduceMotion) private var reduced
     @AppStorage("reduceAtlasMotion") private var reducePreference = false
     @ObservedObject var owner: Model
@@ -315,15 +357,10 @@ struct AtlasMonitorMenu: View {
         MonitorDashboard(data: model.snapshot, scanner: LocalProtection.engine() != nil,
                          activity: monitor.running != nil ? "Scanning…" : latest?.kind ?? "No history",
                          recent: latest?.time.formatted(date: .abbreviated, time: .shortened) ?? "View activity",
-                         suggestion: prompt, scanning: running, revealed: !animate || entrance.revealed, route: route)
+                         suggestion: prompt, scanning: running, route: route)
+            .background(RightEdge(animate: animate))
             .studioRoot("Menu bar", satellite: true) { route(.main) }
-            .task {
-                if animate { try? await Task.sleep(for: .milliseconds(16)) }
-                guard !Task.isCancelled else { return }
-                entrance.revealed = true
-                await model.observe()
-            }
-            .onDisappear { entrance.revealed = false }
+            .task { await model.observe() }
     }
 }
 #endif

@@ -21,7 +21,9 @@ The assistant works offline by default. AI_PROVIDER optionally selects a model. 
 
 ## Dock and menu bar
 
-Open Folder Atlas from Applications. The folder and gear icon opens a dashboard. The storage ring shows used capacity. CPU history, active memory, battery, network traffic, available protection checks and recent activity have their own cards. Hover to reveal shortcuts. Click a card to open its tool. The shield describes available checks and makes no live malware assessment. The Smart Scan shortcut opens the scan page. Use the bell for storage alerts and the gear for settings. The Dock icon shows only while a window is open. Closing the window, Command-Q and Quit in the Dock keep the menu bar icon running. To exit, use the power button in the dashboard or Option-Command-Q. To hide the menu bar icon, turn off Show resource monitor in menu bar under Settings, General. This preference is on by default.
+Open Folder Atlas from Applications. The folder and gear icon opens a dashboard. The storage ring shows used capacity. CPU history, active memory, battery, network traffic, available protection checks and recent activity have their own cards. Hover to reveal shortcuts. Click a card to open its tool. The shield describes available checks and makes no live malware assessment. The Smart Scan shortcut opens the scan page. Use the bell for storage alerts and the gear for settings. The Dock icon shows only while a window is open. Closing the window, Command-Q and Quit in the Dock keep the menu bar icon running. To exit, use the power button in the dashboard or Option-Command-Q. To hide the menu bar icon, turn off Show resource monitor in menu bar under Settings, General. This preference is on by default. The dashboard opens at the right edge of the screen.
+
+Open at login in Settings, General is off by default. When macOS starts the app at login, only the menu bar icon appears, without a window or Dock icon.
 
 ## Developer mode
 
@@ -29,7 +31,7 @@ Press Option-Command-I or use Settings, General, Inspect Interface. Point at an 
 
 Style previews text on editable labels, scale, position, padding, opacity, backdrop and corner radius. Save style keeps an override on this Mac. Revert cancels the draft. Reset removes the selected override. Use Note to add comments or AI instructions. Copy AI brief in Review includes unresolved feedback and saved visual changes with their Swift source locations. No content is sent automatically. Developer storage remains a separate disk tool.
 
-The menu dashboard slides in from the right and its cards appear in order. Reduce Motion, the app's animation preference and Low Power Mode disable the entrance.
+The menu dashboard slides in from the right as one finished panel. Reduce Motion, the app's animation preference and Low Power Mode disable the entrance.
 
 See [Interface Studio](Packages/InterfaceStudio/README.md) for SwiftUI and AppKit integration.
 

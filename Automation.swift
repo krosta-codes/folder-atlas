@@ -2,6 +2,7 @@ import InterfaceStudio
 import SwiftUI
 import UserNotifications
 import Charts
+import OSLog
 
 @MainActor final class Sentinel: ObservableObject {
     static let shared = Sentinel()
@@ -13,6 +14,7 @@ import Charts
     private let prefs = UserDefaults.standard
     func configure(_ owner: Model) {
         model = owner
+        Logger(subsystem: "local.folderatlas", category: "schedule").notice("Schedule configured")
         timer?.invalidate()
         timer = nil
         refresh()

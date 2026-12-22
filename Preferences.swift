@@ -74,6 +74,7 @@ struct AtlasSettings: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.dismiss) private var dismiss
     @AppStorage("atlasMonitor") private var monitor = true
+    @StateObject private var login = LoginItem()
     @AppStorage("updateCheck") private var automatic = true
     @AppStorage("lastSuccessfulCheck") private var lastCheck = 0.0
     @AppStorage("reduceAtlasMotion") private var reduced = false
@@ -92,6 +93,11 @@ struct AtlasSettings: View {
                             Text("Allocated").tag(true)
                         }
                         Toggle("Show resource monitor in menu bar", isOn: $monitor)
+                        Toggle("Open at login", isOn: Binding(get: { login.enabled }, set: { login.set($0) }))
+                            .onAppear { login.refresh() }
+                        if login.status == .requiresApproval {
+                            Text("Allow Folder Atlas in System Settings, General, Login Items.").font(.caption)
+                        } else if let failure = login.failure { Text(failure).font(.caption) }
                         Toggle("Reduce animations", isOn: $reduced)
                         Text("System Reduce Motion and Low Power Mode take priority.").font(.caption).foregroundStyle(.secondary)
                     }

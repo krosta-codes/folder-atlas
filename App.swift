@@ -7,6 +7,15 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
         if let icon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap(NSImage.init(contentsOf:)) {
             NSApp.applicationIconImage = icon
         }
+        if Presence.monitor && Presence.openedAtLogin(NSAppleEventManager.shared().currentAppleEvent) {
+            Presence.windows.forEach { $0.alphaValue = 0 }
+            DispatchQueue.main.async {
+                // Closed windows are reused, so restore their opacity.
+                let opened = Presence.windows
+                opened.forEach { $0.close(); $0.alphaValue = 1 }
+                Presence.refresh()
+            }
+        }
         let center = NotificationCenter.default
         for name in [NSWindow.didBecomeKeyNotification, NSWindow.willCloseNotification, UserDefaults.didChangeNotification] {
             // Next main-queue turn, so a closing window no longer counts as visible.
@@ -40,8 +49,12 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
         }.defaultSize(width: 1020, height: 694)
         .windowStyle(.hiddenTitleBar)
         .commands { AtlasCommands(preferences: preferences, model: model) }
-        MenuBarExtra("Folder Atlas", systemImage: "folder.fill.badge.gearshape", isInserted: $showMonitor) {
+        MenuBarExtra(isInserted: $showMonitor) {
             AtlasMonitorMenu(owner: model, preferences: preferences)
+        } label: {
+            // A login launch has no window, so the schedule also starts here.
+            Image(systemName: "folder.fill.badge.gearshape").accessibilityLabel("Folder Atlas")
+                .onAppear { Sentinel.shared.configure(model) }
         }.menuBarExtraStyle(.window)
         Settings { AtlasSettings(preferences: preferences, model: model) }
     }
