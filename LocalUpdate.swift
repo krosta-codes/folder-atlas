@@ -25,7 +25,7 @@ struct LocalUpdateButton: View {
     }
     private func launch() -> Bool {
         let inApplications = Bundle.main.bundleURL.path == "/Applications/Folder Atlas.app"
-        guard inApplications || Bundle.main.bundleURL.standardizedFileURL == source.appendingPathComponent("Folder Atlas.app", isDirectory: true).standardizedFileURL,
+        guard inApplications || Bundle.main.bundleURL.resolvingSymlinksInPath().path == source.appendingPathComponent("Folder Atlas.app", isDirectory: true).resolvingSymlinksInPath().path,
               let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
               UpdateResult.check(installed: installed, checkout: source, busy: false) == .newer(version) else { return false }
         for file in [source, source.appendingPathComponent("build.sh"), source.appendingPathComponent("update.sh")] {
