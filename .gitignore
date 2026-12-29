@@ -1,5 +1,5 @@
 check
-*.app/
+*.app
 .DS_Store
 .env
 data/
@@ -7,3 +7,4 @@ data/
 models/
 .build/
 *.log
+*.noindex/

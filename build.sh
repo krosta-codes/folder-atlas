@@ -39,6 +39,9 @@ version=$(cat VERSION)
 printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$' || exit 1
 [ "$(printf '%s' "$version" | wc -l)" -eq 0 ] || exit 1
 app="Folder Atlas.app"
+# Spotlight skips folders ending in .noindex, so the build copy does not show up next to the installed app.
+if [ ! -e "$app" ] && [ ! -L "$app" ]; then ln -s "app.noindex/$app" "$app"; fi
+[ ! -L "$app" ] || mkdir -p "app.noindex/$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" .build
 # Glyph.swift is drawn by the app-icons kit. Without that sibling folder the committed icon is used.
 if [ -f ../app-icons/main.swift ]; then
