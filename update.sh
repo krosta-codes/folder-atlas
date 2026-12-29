@@ -21,6 +21,13 @@ if [ "${1:-}" = --installed ]; then
         exit 1
     fi
     echo "Previous build saved at $stage/previous.app"
+    # Keep only the backup just made. Remove a folder only if it is ours and holds nothing but an old Folder Atlas.
+    for old in /Applications/.atlas-update.????????; do
+        [ "$old" != "$stage" ] && [ -d "$old" ] && [ ! -L "$old" ] && [ -O "$old" ] || continue
+        [ "$(ls -A "$old")" = previous.app ] && [ ! -L "$old/previous.app" ] || continue
+        [ "$(plutil -extract CFBundleIdentifier raw "$old/previous.app/Contents/Info.plist" 2>/dev/null)" = local.folderatlas ] || continue
+        rm -rf "$old" || echo "Could not remove old backup $old" >&2
+    done
     open "$target"
 else
     open "Folder Atlas.app"
