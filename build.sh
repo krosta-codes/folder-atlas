@@ -1,40 +1,47 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-swiftc Scan.swift tests/Check.swift -o check
-./check
+fail() { echo "build.sh: $*" >&2; exit 1; }
+jobs=${ATLAS_JOBS:-3}
+case $jobs in *[!0-9]*|0*) fail "ATLAS_JOBS must be a positive integer" ;; esac
+# Every tests/*.swift is a test and names its sources on line 1: // sources: A.swift B.swift
+names=
+for test in tests/*.swift; do
+    name=${test#tests/}
+    name=${name%.swift}
+    case $name in *[!A-Za-z0-9_]*) fail "unsafe test file name: $test" ;; esac
+    sources=$(sed -n '1s|^// sources: ||p' "$test")
+    case $sources in *[!A-Za-z0-9_./*\ -]*) fail "unsafe sources line in $test" ;; esac
+    set -- $sources
+    [ $# -gt 0 ] || fail "$test has no '// sources:' line"
+    for source; do
+        [ -f "$source" ] || fail "$test names a missing file: $source"
+    done
+    names="$names $name"
+done
 mkdir -p .build
 swiftc -O -parse-as-library -module-name InterfaceStudio -emit-library -static -emit-module \
     -emit-module-path .build/InterfaceStudio.swiftmodule Packages/InterfaceStudio/Sources/InterfaceStudio/*.swift \
     -o .build/libInterfaceStudio.a
-swiftc Packages/InterfaceStudio/Sources/InterfaceStudio/*.swift tests/StudioCheck.swift -o .build/StudioCheck
-.build/StudioCheck
-for unit in Presence Discovery Developer Platform NativeAccount Version Rule Duplicate Trash Review Records Health Monitor Visual Applications Protection Cloud Targeted Guide Releases Library; do
-    case "$unit" in
-      Discovery) sources="Scan.swift Rules.swift FileRequest.swift" ;;
-      Presence) sources=Presence.swift ;;
-      Developer) sources="Scan.swift Developer.swift" ;;
-      Platform) sources="Version.swift PlatformKit.swift" ;;
-      NativeAccount) sources=NativeAccount.swift ;;
-      Records) sources="Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift Records.swift" ;;
-      Health|Monitor) sources="Health.swift Monitor.swift" ;;
-      Visual) sources="Scan.swift Rules.swift Visual.swift" ;;
-      Applications) sources=Applications.swift ;;
-      Protection) sources=Protection.swift ;;
-      Cloud) sources=Cloud.swift ;;
-      Targeted) sources="Scan.swift Targeted.swift" ;;
-      Guide) sources=Guide.swift ;;
-      Releases) sources="Version.swift Releases.swift" ;;
-      Library) sources="Scan.swift Cloud.swift Targeted.swift LibraryReview.swift" ;;
-      Version) sources=Version.swift ;;
-      Rule) sources=Rules.swift ;;
-      Duplicate) sources=Duplicates.swift ;;
-      Trash) sources="Rules.swift SafeTrash.swift" ;;
-      Review) sources="Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift" ;;
+for name in $names; do rm -f ".build/$name.log" ".build/$name.ok"; done
+# Up to $jobs tests compile and run at once. Each writes its own log, printed afterwards in order.
+# Check builds without the library, StudioCheck compiles the package sources itself.
+printf '%s\n' $names | xargs -n 1 -P "$jobs" sh -c '
+    exec > ".build/$1.log" 2>&1
+    case $1 in
+      Check|StudioCheck) flags= ;;
+      *) flags="-I .build -L .build -lInterfaceStudio -D HEALTH_TEST" ;;
     esac
-    swiftc -I .build -L .build -lInterfaceStudio -D HEALTH_TEST $sources "tests/${unit}Check.swift" -o ".build/${unit}Check"
-    ".build/${unit}Check"
+    sources=$(sed -n "1s|^// sources: ||p" "tests/$1.swift")
+    swiftc $flags $sources "tests/$1.swift" -o ".build/$1" && ".build/$1" && : > ".build/$1.ok"
+    exit 0
+' sh || :
+failed=
+for name in $names; do
+    [ ! -f ".build/$name.log" ] || cat ".build/$name.log"
+    [ -f ".build/$name.ok" ] || failed="$failed tests/$name.swift"
 done
+[ -z "$failed" ] || fail "failed tests:$failed"
 version=$(cat VERSION)
 printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$' || exit 1
 [ "$(printf '%s' "$version" | wc -l)" -eq 0 ] || exit 1
@@ -71,6 +78,17 @@ fi
 if [ -n "${ATLAS_KROSTA_PUBLIC_CLIENT_ID:-}" ]; then
     plutil -insert KrostaPublicClientID -string "$ATLAS_KROSTA_PUBLIC_CLIENT_ID" "$app/Contents/Info.plist"
 fi
-swiftc -I .build -L .build -lInterfaceStudio -O Presence.swift LocalUpdate.swift FileRequest.swift Automation.swift Discovery.swift Developer.swift PlatformKit.swift NativeAccount.swift Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift ReviewPane.swift StorageMap.swift AtlasStyle.swift ScanView.swift Preferences.swift Version.swift Tools.swift Applications.swift Records.swift Visual.swift SpaceMap.swift Health.swift Monitor.swift LibraryReview.swift Protection.swift Guide.swift Targeted.swift Releases.swift Cloud.swift App.swift -o "$app/Contents/MacOS/FolderAtlas"
-codesign --force --sign - "$app"
+# The app is every root Swift file except the icon glyph. Subfolders are never included.
+set --
+for source in *.swift; do
+    [ "$source" = Glyph.swift ] || set -- "$@" "$source"
+done
+swiftc -I .build -L .build -lInterfaceStudio -O "$@" -o "$app/Contents/MacOS/FolderAtlas"
+# Signing identity: ATLAS_SIGN_IDENTITY, else the first line of the ignored .sign-identity, else ad hoc.
+identity=${ATLAS_SIGN_IDENTITY-}
+if [ -z "${ATLAS_SIGN_IDENTITY+set}" ] && [ -f .sign-identity ]; then
+    read -r identity < .sign-identity || :
+fi
+# codesign repeats the identity in its errors, so its output is not shown.
+codesign --force --sign "${identity:--}" "$app" >/dev/null 2>&1 || fail "signing failed, check ATLAS_SIGN_IDENTITY or .sign-identity"
 codesign --verify --strict "$app"

@@ -1,3 +1,4 @@
+// sources: NativeAccount.swift
 import Foundation
 @main struct NativeAccountCheck {
     static func main() throws {

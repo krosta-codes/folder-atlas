@@ -1,3 +1,4 @@
+// sources: Applications.swift
 import Foundation
 
 @main struct ApplicationsCheck {

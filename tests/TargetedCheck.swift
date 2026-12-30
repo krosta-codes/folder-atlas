@@ -1,3 +1,4 @@
+// sources: Scan.swift Targeted.swift
 import Foundation
 
 @main struct TargetedCheck {

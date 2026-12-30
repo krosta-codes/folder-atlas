@@ -1,3 +1,4 @@
+// sources: Scan.swift Developer.swift
 import Foundation
 
 @main struct DeveloperCheck {

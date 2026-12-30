@@ -1,3 +1,4 @@
+// sources: Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift Records.swift
 import Foundation
 @main struct RecordsCheck {
     static func main() throws {

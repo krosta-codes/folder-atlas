@@ -1,3 +1,4 @@
+// sources: Guide.swift
 import Foundation
 
 @main struct GuideCheck {

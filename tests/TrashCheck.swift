@@ -1,3 +1,4 @@
+// sources: Rules.swift SafeTrash.swift
 import Foundation
 import Darwin
 

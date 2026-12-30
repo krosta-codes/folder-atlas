@@ -1,3 +1,4 @@
+// sources: Scan.swift Rules.swift SafeTrash.swift Duplicates.swift Review.swift
 import Foundation
 
 @main struct ReviewCheck {

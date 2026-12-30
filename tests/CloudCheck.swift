@@ -1,3 +1,4 @@
+// sources: Cloud.swift
 import Foundation
 @main struct CloudCheck {
     static func main() {

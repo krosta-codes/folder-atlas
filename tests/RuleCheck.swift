@@ -1,3 +1,4 @@
+// sources: Rules.swift
 import Foundation
 
 @main struct RuleCheck {

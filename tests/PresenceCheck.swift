@@ -1,3 +1,4 @@
+// sources: Presence.swift
 import AppKit
 
 @main struct PresenceCheck {

@@ -1,3 +1,4 @@
+// sources: Version.swift
 import Foundation
 @main struct VersionCheck {
     static func main() throws {

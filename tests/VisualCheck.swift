@@ -1,3 +1,4 @@
+// sources: Scan.swift Rules.swift Visual.swift
 import Foundation
 import ImageIO
 

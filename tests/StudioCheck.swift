@@ -1,3 +1,4 @@
+// sources: Packages/InterfaceStudio/Sources/InterfaceStudio/*.swift
 import SwiftUI
 @main struct StudioCheck {
     @MainActor static func main() async throws {

@@ -1,3 +1,4 @@
+// sources: Version.swift Releases.swift
 import Foundation
 
 @main struct ReleasesCheck {

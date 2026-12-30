@@ -1,3 +1,4 @@
+// sources: Protection.swift
 import Foundation
 
 @main struct ProtectionCheck {

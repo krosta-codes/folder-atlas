@@ -1,3 +1,4 @@
+// sources: Version.swift PlatformKit.swift
 import Foundation
 @main struct PlatformCheck {
     static func main() throws {

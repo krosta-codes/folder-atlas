@@ -1,3 +1,4 @@
+// sources: Scan.swift Rules.swift FileRequest.swift
 import Foundation
 @main struct DiscoveryCheck {
     static func main() throws {
