@@ -176,15 +176,26 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
     @Published var allocated = UserDefaults.standard.bool(forKey: "allocated") {
         didSet { UserDefaults.standard.set(allocated, forKey: "allocated") }
     }
-    var busy: Bool { cleanup.moving != nil || smartJob != nil || job != nil || cleanup.job != nil || duplicates.job != nil }
+    var moving: Bool { cleanup.moving != nil || duplicates.moving != nil }
+    var busy: Bool { moving || duplicates.planning || PhotoReview.moves > 0 || smartJob != nil || job != nil || cleanup.job != nil || duplicates.job != nil }
     @Published var query = ""
     @Published var untouchedOnly = false
-    func cleanupMoved(_ url: URL) {
-        Records().learn(url, delta: 1)
+    func cleanupMoved(_ urls: [URL]) {
+        for url in urls { Records().learn(url, delta: 1) }
+        filesMoved(urls)
+    }
+
+    /// Files went to the Trash from any page. Other results must not keep listing them.
+    func filesMoved(_ urls: [URL]) {
         stale = result != nil
         mapStale = atlas != nil
-        if duplicates.report?.items.contains(where: { $0.url.standardizedFileURL == url.standardizedFileURL }) == true {
+        let gone = Set(urls.map(\.standardizedFileURL))
+        if duplicates.report?.items.contains(where: { gone.contains($0.url.standardizedFileURL) }) == true {
             duplicates = ReviewState()
+        }
+        if cleanup.moving == nil {
+            cleanup.report?.items.removeAll { gone.contains($0.url.standardizedFileURL) }
+            cleanup.selection.subtract(urls)
         }
     }
 
@@ -193,7 +204,7 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
     var duplicates = ReviewState()
     var diskRows: [Entry] = []
     func scan(_ path: [URL]) {
-        guard cleanup.moving == nil, let root = path.last else { return }
+        guard !moving, let root = path.last else { return }
         Sentinel.shared.running?.cancel()
         smartJob?.cancel()
         smartJob = nil
@@ -322,7 +333,7 @@ struct Explorer: View {
                                      progress: model.progress) { job.cancel() }
                         } else if model.pane == .cleanup || model.pane == .duplicates {
                             ReviewPane(root: startupDisk, duplicates: model.pane == .duplicates,
-                                       state: model.pane == .duplicates ? model.duplicates : model.cleanup, moved: model.cleanupMoved).padding(24)
+                                       state: model.pane == .duplicates ? model.duplicates : model.cleanup, moved: model.pane == .duplicates ? model.filesMoved : model.cleanupMoved).padding(24)
                         } else {
                             AtlasIntro(pane: model.pane, message: model.error, label: "Scan My Mac", action: model.scanMac)
                                 .padding(.bottom, 42)
@@ -390,7 +401,7 @@ struct Explorer: View {
             Button("Rescan") { model.scan(model.trail) }
             Spacer()
         } else if model.pane == .duplicates || model.pane == .cleanup {
-            ReviewPane(root: root, duplicates: model.pane == .duplicates, state: model.pane == .duplicates ? model.duplicates : model.cleanup, moved: model.cleanupMoved)
+            ReviewPane(root: root, duplicates: model.pane == .duplicates, state: model.pane == .duplicates ? model.duplicates : model.cleanup, moved: model.pane == .duplicates ? model.filesMoved : model.cleanupMoved)
         } else {
         VStack(spacing: 0) {
             HStack {

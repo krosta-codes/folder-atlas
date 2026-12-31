@@ -256,9 +256,11 @@ struct PhotoReceiptRow: Identifiable, Sendable {
     @Published private(set) var plan: KeepPlan?
     @Published private(set) var moving: Task<[TrashOutcome], Never>?
     @Published private(set) var movedSoFar = 0
+    /// Running moves of every page, so nothing restarts the app halfway.
+    private(set) static var moves = 0
     @Published private(set) var receipt = [PhotoReceiptRow]()
 
-    var didMove: (URL) -> Void = { _ in }
+    var didMove: ([URL]) -> Void = { _ in }
     private let move: @Sendable (TrashTicket) throws -> URL
     private let records: Records
 
@@ -357,6 +359,7 @@ struct PhotoReceiptRow: Identifiable, Sendable {
             }
         }
         moving = work
+        Self.moves += 1
         return Task {
             finish(await work.value)
         }
@@ -382,9 +385,10 @@ struct PhotoReceiptRow: Identifiable, Sendable {
         }.filter { $0.count > 1 }
         selection = []
         moving = nil
+        Self.moves -= 1
         if !moved.isEmpty {
             records.record(ActivityRecord("Moved to Trash", moved.count, moved.reduce(0) { $0 + $1.bytes }))
-            moved.forEach { didMove($0.outcome.source) }
+            didMove(moved.map(\.outcome.source))
         }
     }
 }
@@ -641,9 +645,9 @@ struct PhotoLargerSheet: View {
 
 struct SimilarPane: View {
     @StateObject private var review: PhotoReview
-    private let moved: (URL) -> Void
+    private let moved: ([URL]) -> Void
 
-    init(moved: @escaping (URL) -> Void = { _ in }) {
+    init(moved: @escaping ([URL]) -> Void = { _ in }) {
         _review = StateObject(wrappedValue: PhotoReview())
         self.moved = moved
     }

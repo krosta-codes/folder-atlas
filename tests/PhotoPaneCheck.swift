@@ -184,7 +184,7 @@ import SwiftUI
             return target
         }
         var told = [URL]()
-        review.didMove = { told.append($0) }
+        review.didMove = { told += $0 }
         choose(review, ["dunes-1.jpg", "dunes-2.jpg", "dunes-3.jpg"])
         review.review()
         guard let work = review.confirmMove() else { fatalError("No plan") }

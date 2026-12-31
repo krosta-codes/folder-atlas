@@ -45,7 +45,7 @@ struct ToolPane: View {
         case .smart: SmartPane(model: model)
         case .apps: ApplicationsPane()
         case .performance: PerformancePane()
-        case .similar: SimilarPane()
+        case .similar: SimilarPane(moved: model.filesMoved)
         case .protection: ProtectionPane()
         case .activity: ActivityPane()
         case .assistant: AssistantPane(model: model)

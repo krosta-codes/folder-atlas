@@ -123,7 +123,7 @@ final class FakeTrash: @unchecked Sendable {
         func item(_ url: URL) -> Finding { state.report!.items.first { $0.url.path == url.path }! }
         func group(_ url: URL) -> [Finding] { state.duplicateGroups().first { $0.contains { $0.url.path == url.path } }! }
         func select(_ url: URL) { state.setSelected(item(url), true, in: group(url)) }
-        func move(_ trash: FakeTrash, moved: @escaping (URL) -> Void = { _ in }) async {
+        func move(_ trash: FakeTrash, moved: @escaping ([URL]) -> Void = { _ in }) async {
             state.perform = { try trash.move($0) }
             state.prepareMove()
             await wait { !state.planning }
@@ -183,9 +183,9 @@ final class FakeTrash: @unchecked Sendable {
         precondition(state.showBatch && state.plan?.sources.count == 3 && trash.count == 0)
         try await render(DuplicateReview(state: state) { _ in }, CGSize(width: 568, height: 488), "confirm")
         var gone = [String]()
-        state.moveDuplicates { url in
-            precondition(!state.report!.items.contains { $0.url == url }, "owner told before the results dropped it")
-            gone.append(url.path)
+        state.moveDuplicates { urls in
+            precondition(!state.report!.items.contains { urls.contains($0.url) }, "owner told before the results dropped it")
+            gone += urls.map(\.path)
         }
         await wait { state.moving == nil }
         precondition(key(state.outcomes.compactMap { $0.destination == nil ? $0.source : nil }) == key([a[0]]))

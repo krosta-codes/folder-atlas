@@ -19,7 +19,7 @@ I wanted to click through my disk without waiting. My own first version started 
 - Draws your largest folders as circles. One scan, then you zoom in and out without loading.
 - Lists the 100 largest files, wherever they hide.
 - Suggests old caches, logs and installers. You review each one, and confirmed files go to the Trash.
-- Finds exact duplicates and similar photos. It shows them in Finder and leaves the deleting to you.
+- Finds exact duplicates and similar photos. You pick what goes to the Trash, and at least one file of every group always stays.
 - Sits in the menu bar with free space, CPU, memory, battery and network.
 - Runs without an account, telemetry or AI. A model for the assistant is optional.
 

@@ -116,7 +116,7 @@ extension ReviewState {
         }
     }
 
-    func moveDuplicates(moved: @escaping (URL) -> Void) {
+    func moveDuplicates(moved: @escaping ([URL]) -> Void) {
         guard moving == nil, let plan else { return }
         let perform = perform
         let progress: @Sendable () -> Void = { [weak self] in Task { @MainActor in self?.movedCount += 1 } }
@@ -141,7 +141,7 @@ extension ReviewState {
             if !done.isEmpty {
                 records.record(ActivityRecord("Moved to Trash", done.count, bytes))
                 // After forget, so the owner no longer finds these files in these results.
-                for url in done { moved(url) }
+                moved(Array(done))
             }
             moving = nil
         }
@@ -165,7 +165,7 @@ struct ReviewPane: View {
     let root: URL
     let duplicates: Bool
     @ObservedObject var state: ReviewState
-    let moved: (URL) -> Void
+    let moved: ([URL]) -> Void
 
     private var scopeDescription: String? {
         guard root.path == "/" else { return nil }
@@ -225,7 +225,7 @@ struct ReviewPane: View {
                             Records().record(ActivityRecord("Moved to Trash", 1, item.bytes))
                             state.message = nil
                             state.report?.items.removeAll { $0.url == item.url }
-                            moved(item.url)
+                            moved([item.url])
                         } catch { state.message = error.localizedDescription }
                     }
                 }
@@ -374,7 +374,7 @@ private extension ReviewPane {
             state.message = done.count == results.count ? nil : "Some moves failed or stopped. See the last receipt."
             if !done.isEmpty {
                 Records().record(ActivityRecord("Moved to Trash", done.count, bytes))
-                for url in done { moved(url) }
+                moved(Array(done))
             }
             state.moving = nil
         }
@@ -514,7 +514,7 @@ struct DuplicateResults: View {
 /// Confirmation, progress and receipt of a duplicate move.
 struct DuplicateReview: View {
     @ObservedObject var state: ReviewState
-    let moved: (URL) -> Void
+    let moved: ([URL]) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
