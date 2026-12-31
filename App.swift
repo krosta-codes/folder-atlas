@@ -183,7 +183,7 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
     /// Installing over the app waits for everything that writes. Scans wait only for `busy`.
     var blocksInstall: Bool {
         busy || Sentinel.shared.running != nil || BrewUpdatesModel.shared.running || StartupModel.shared.running != nil
-            || BrowserCleaningModel.shared.running
+            || BrowserCleaningModel.shared.running || EmailCleanupModel.shared.running
     }
     @Published var query = ""
     @Published var untouchedOnly = false

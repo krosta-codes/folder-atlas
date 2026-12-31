@@ -68,6 +68,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>$version</string>
+<key>NSAppleEventsUsageDescription</key><string>Folder Atlas asks Apple Mail to move the mails you selected to Trash.</string>
 </dict></plist>
 PLIST
 cat prompts/storage.md > "$app/Contents/Resources/storage.md"

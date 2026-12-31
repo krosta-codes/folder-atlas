@@ -25,6 +25,7 @@ I wanted to click through my disk without waiting. My own first version started 
 - Updates one Homebrew app at a time, and opens the right updater for every other app.
 - Switches login and background programs off and on again. Their files stay where they are.
 - Removes cookies and history for the sites you pick in Chrome, Dia, Edge, Brave, Arc, Vivaldi, Chromium and Firefox, with a backup for 7 days.
+- Lists who sends you the most mail in Apple Mail, helps you unsubscribe and moves the mails of chosen senders to Trash.
 - Turns the displays black and can lock keys and clicks for up to two minutes while you clean. Cmd+Esc stops it.
 - Sits in the menu bar with free space, CPU, memory, battery and network.
 - Shows chip, disk and battery temperatures and the battery of connected devices, where macOS provides them.
@@ -87,6 +88,8 @@ None needed. The app shows "On this Mac" and keeps its settings for your macOS u
 | Update check | a request to GitHub | Settings, Updates |
 | App update lookups | the app's own publisher, only when you ask | do not run it |
 | Browser cookies and history | site names and counts are read on your Mac when you press Show sites, never cookie names, values, addresses or titles. Backups stay in `~/Library/Application Support/Folder Atlas/Browser Backups` for 7 days | do not press it; delete the folder |
+| Mail senders | sender names, addresses, dates and sizes are read from the header lines of downloaded mail on your Mac when you press List senders, and stay in memory | do not press it |
+| Unsubscribe requests | one request to the server named in the question, or a page or mail that you open yourself. It tells the sender that your address is in use | do not press it |
 | Homebrew app list | read on your Mac; Refresh list contacts GitHub and Homebrew's servers, an update downloads from the app's vendor | do not press them |
 | Update logs and startup changes | stay on your Mac, in `~/Library/Logs/Folder Atlas` and the app's settings | delete the logs |
 | Assistant questions and summary sizes | your chosen provider, only if you set one | `AI_PROVIDER=none` |

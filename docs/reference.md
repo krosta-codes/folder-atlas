@@ -26,6 +26,12 @@ Protection lists which apps macOS has on record for Accessibility, Full Disk Acc
 
 Browser Privacy has a second tab, Cookies and history. Show sites reads site names and counts from Chrome, Dia, Edge, Brave, Arc, Vivaldi, Chromium and Firefox. Pick cookies or history per site, then confirm. The browser must be closed. The file is backed up before the change and checked afterwards, and the backup goes back if a check fails. A file with an unknown layout is left alone. The downloads list, bookmarks, passwords, caches and site storage stay. Synced history is not removed from your account. Backups stay for 7 days and are deleted when you next open the tab after that. Restore puts the whole file back. Safari manages its data itself.
 
+Email Cleanup lists the senders of the mail that Apple Mail has downloaded to this Mac. List senders reads only header lines and needs Full Disk Access. Your own mail and mails that are only in Trash are left out. The size counts mail files, not attachments that Mail stores separately.
+
+Unsubscribe uses the address the sender put into the mail. One request is sent only when the mail offers one-click unsubscribe over https and its header reports a valid signature for it. Your Mac cannot verify that signature itself. Otherwise the page opens in your browser, or a mail is prepared for you to send. Redirects are not followed, and senders seen only in Junk are never contacted. An accepted request is no proof that the mail stops.
+
+Move to Trash asks Apple Mail to move every copy of the chosen senders' mails, also from Archive and other folders. macOS asks once whether Folder Atlas may control Mail. Each mail is checked by its Message-ID right before the move. Accounts that do not move deleted mail to Trash, or that empty it when Mail quits, are refused. Your provider may erase old Trash by itself. Only mails that Mail shows in Trash afterwards count as moved.
+
 Browser Privacy, Mail Attachments and AI Models provide inventory and limited single-file Trash actions. Review carefully. Cloud Storage can request removal of a downloaded iCloud copy after checking sync status. The cloud original stays in iCloud.
 
 The assistant works offline by default. AI_PROVIDER optionally selects a model. See [.env.example](../.env.example) for variable names. Supply settings through the launch environment. A configured external provider receives your question and summary counts and sizes. Avoid including private details.

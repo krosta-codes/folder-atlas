@@ -200,7 +200,7 @@ struct AtlasRail: View {
             toolRow(.bubbles)
             toolRow(.similar)
             heading("System").padding(.top, 12)
-            ForEach([Tool.apps, .developer, .performance, .screenCleaning, .protection, .browser, .mail, .models, .cloud]) { toolRow($0) }
+            ForEach([Tool.apps, .developer, .performance, .screenCleaning, .protection, .browser, .emailCleanup, .mail, .models, .cloud]) { toolRow($0) }
             heading("Insights").padding(.top, 12)
             toolRow(.automation)
             toolRow(.activity)
