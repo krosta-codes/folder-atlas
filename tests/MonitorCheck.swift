@@ -37,7 +37,7 @@ actor Flag {
         // Routing: every action, so a new one has to be decided here too.
         let routes: [MonitorAction: MonitorTopic] = [.storage: .disk, .cpu: .cpu, .memory: .memory,
                                                      .battery: .battery, .network: .network]
-        precondition(MonitorAction.allCases.count == 13)
+        precondition(MonitorAction.allCases.count == 14)
         for action in MonitorAction.allCases {
             precondition(action.topic == routes[action], "wrong route for \(action)")
             let nav = navigation(Flag())

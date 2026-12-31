@@ -92,6 +92,7 @@ import OSLog
 
 struct AutomationPane: View {
     @ObservedObject var model: Model
+    @ObservedObject var reminder: CleaningReminder
     @ObservedObject private var monitor = Sentinel.shared
     @AppStorage("interval") var hours = 0
     @AppStorage("warnGB") var threshold = 0
@@ -119,6 +120,8 @@ struct AutomationPane: View {
                 if let job = monitor.running { HStack { ProgressView().controlSize(.small); Button("Stop scheduled scan") { job.cancel() } } }
                 Text(monitor.note).foregroundStyle(.secondary)
                 Button("Notification permissions") { monitor.authorize() }.studioElement("watch.permissions", "Permissions")
+                Divider()
+                CleaningReminderSection(reminder: reminder)
             }.padding(24).atlasPanel()
         }
         .onAppear { monitor.refresh() }

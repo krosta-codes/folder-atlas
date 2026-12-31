@@ -5,6 +5,7 @@ import AppKit
 enum Tool: String, CaseIterable, Identifiable {
     case smart = "Smart Scan", bubbles = "Space Map", similar = "Similar Photos"
     case apps = "Applications", performance = "Performance", protection = "Protection"
+    case screenCleaning = "Screen Cleaning"
     case browser = "Browser Privacy", mail = "Mail Attachments", models = "AI Models", cloud = "Cloud Storage"
     case automation = "Automation", developer = "Developer", search = "Find Files"
     case activity = "Activity", assistant = "Assistant"
@@ -12,6 +13,7 @@ enum Tool: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .automation: "calendar.badge.clock"
+        case .screenCleaning: "sparkles.tv"
         case .developer: "hammer.fill"
         case .search: "magnifyingglass"
         case .smart: "sparkle.magnifyingglass"
@@ -35,7 +37,8 @@ struct ToolPane: View {
     @ObservedObject var model: Model
     @ViewBuilder var body: some View {
         switch tool {
-        case .automation: AutomationPane(model: model)
+        case .automation: AutomationPane(model: model, reminder: .shared)
+        case .screenCleaning: ScreenCleaningPane(owner: .shared)
         case .search: SearchPane(draft: $model.searchDraft)
         case .developer: DeveloperPane(reviewCaches: { url in
             model.tool = nil

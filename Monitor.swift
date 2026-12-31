@@ -34,7 +34,7 @@ struct MonitorSnapshot {
 }
 
 enum MonitorAction: String, Hashable, CaseIterable {
-    case storage, cpu, memory, battery, network, protection, activity, scan, alerts, settings, updates, quit, main
+    case storage, cpu, memory, battery, network, protection, activity, scan, alerts, settings, updates, quit, main, cleanScreen
 
     /// The panel a card opens in place. Nil for actions that do something else.
     var topic: MonitorTopic? {
@@ -44,7 +44,7 @@ enum MonitorAction: String, Hashable, CaseIterable {
         case .memory: .memory
         case .battery: .battery
         case .network: .network
-        case .protection, .activity, .scan, .alerts, .settings, .updates, .quit, .main: nil
+        case .protection, .activity, .scan, .alerts, .settings, .updates, .quit, .main, .cleanScreen: nil
         }
     }
 }
@@ -302,6 +302,11 @@ struct MonitorDashboard: View {
                 Image(systemName: "folder.fill.badge.gearshape").font(.system(size: 23)).foregroundStyle(aqua)
                 StudioText("menu.brand", "Folder Atlas").font(.system(size: 19, weight: .bold, design: .rounded))
                 Spacer()
+                Button { route(.cleanScreen) } label: {
+                    Text("Clean screen").font(.system(size: 12, weight: .semibold)).fixedSize()
+                        .padding(.horizontal, 10).frame(height: 28)
+                        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
+                }.buttonStyle(.plain).help("Open Screen Cleaning").studioElement("menu.cleanScreen", "Clean screen")
                 iconButton("bell.badge", "Storage alerts", .alerts)
                 iconButton("gearshape", "Settings", .settings)
             }.padding(.horizontal, 4).padding(.bottom, 3)
@@ -430,6 +435,7 @@ struct AtlasMonitorMenu: View {
         case .activity: owner.tool = .activity
         case .protection: owner.tool = .protection
         case .alerts: owner.tool = .automation
+        case .cleanScreen: ScreenCleaningOwner.shared.openFromMenu { owner.tool = .screenCleaning }
         case .scan: owner.tool = .smart
         case .main: break
         }
