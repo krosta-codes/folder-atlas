@@ -178,6 +178,7 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
     }
     var busy: Bool { cleanup.moving != nil || smartJob != nil || job != nil || cleanup.job != nil || duplicates.job != nil }
     @Published var query = ""
+    @Published var untouchedOnly = false
     func cleanupMoved(_ url: URL) {
         Records().learn(url, delta: 1)
         stale = result != nil
@@ -361,7 +362,8 @@ struct Explorer: View {
     @ViewBuilder func dashboard(_ report: Report, _ root: URL) -> some View {
         let disk = model.allocated && model.pane == .overview
         let rows = disk ? model.diskRows : report.rows
-        let source = model.largest ? report.largest : rows
+        let aged = model.largest && model.untouchedOnly
+        let source = model.largest ? (aged ? report.untouched : report.largest) : rows
         let total = disk ? report.allocated : report.total
         let visible = source.indices.filter { model.query.isEmpty || source[$0].url.lastPathComponent.localizedStandardContains(model.query) }
         VStack(spacing: 14) {
@@ -392,8 +394,15 @@ struct Explorer: View {
         } else {
         VStack(spacing: 0) {
             HStack {
-                Text(model.largest ? "Top 100 by size" : "Folder contents").font(.headline)
+                Text(model.largest ? (aged ? "Top 100 untouched for a year" : "Top 100 by size") : "Folder contents").font(.headline)
                 Spacer()
+                if model.largest {
+                    Picker("Age", selection: $model.untouchedOnly) {
+                        Text("All").tag(false)
+                        Text("Untouched for a year").tag(true)
+                    }.labelsHidden().pickerStyle(.menu).fixedSize()
+                        .studioElement("largest.age", "Age filter")
+                }
                 if model.pane == .overview {
                     Picker("Size", selection: $model.allocated) {
                         Text("Logical").tag(false)
@@ -405,6 +414,11 @@ struct Explorer: View {
                 }
             }
             .padding(14)
+            if aged {
+                Text("Access dates can be inexact, because macOS does not always update them.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 12)
+            }
             Divider()
         List(visible, id: \.self) { i in
             let row = source[i]
@@ -421,7 +435,14 @@ struct Explorer: View {
                             }
                         }
                         Spacer()
-                        Text(size(disk ? row.allocated : row.bytes)).monospacedDigit()
+                        VStack(alignment: .trailing, spacing: 3) {
+                            Text(size(disk ? row.allocated : row.bytes)).monospacedDigit()
+                            if aged {
+                                let touch = row.lastTouch
+                                Text("\(touch.opened ? "Opened" : "Modified") \(Date(timeIntervalSince1970: Double(touch.seconds)).formatted(date: .abbreviated, time: .omitted))")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.fixedSize()
                         Image(systemName: row.folder ? "chevron.right" : "arrow.up.right").foregroundStyle(.secondary)
                     }.contentShape(Rectangle())
                 }.buttonStyle(.plain).help(row.folder ? "Explore folder" : "Reveal in Finder")
@@ -432,7 +453,8 @@ struct Explorer: View {
             }.padding(.vertical, 7)
         }.scrollContentBackground(.hidden).overlay {
             if visible.isEmpty {
-                Label(model.query.isEmpty ? "No entries to show" : "No matching names", systemImage: "magnifyingglass").foregroundStyle(.secondary)
+                Label(!model.query.isEmpty ? "No matching names" : aged ? "No files untouched for a year" : "No entries to show",
+                      systemImage: "magnifyingglass").foregroundStyle(.secondary)
             }
         }
         Divider()
