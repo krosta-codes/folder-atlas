@@ -362,7 +362,7 @@ enum BrowserCareBrowser: String, CaseIterable, Sendable, Identifiable {
     var id: String { rawValue }
     var name: String { self == .chrome ? "Chrome" : "Dia" }
     var appFile: String { self == .chrome ? "Google Chrome.app" : "Dia.app" }
-    /// Chromium looks for hosts in its user data folder, which Dia keeps one level deeper.
+    /// The browser's user data folder in Application Support. Dia keeps it one level deeper.
     var dataFolder: String { self == .chrome ? "Google/Chrome" : "Dia/User Data" }
 }
 
@@ -407,7 +407,14 @@ struct BrowserCareHostManifest: Sendable {
     }
 
     private var data: URL? { supportRoot?.appendingPathComponent(browser.dataFolder, isDirectory: true) }
-    private var folder: URL? { data?.appendingPathComponent("NativeMessagingHosts", isDirectory: true) }
+    private var own: URL? { data?.appendingPathComponent("NativeMessagingHosts", isDirectory: true) }
+    /// Where the browser looks for connection files. Dia 1.63 reads Chrome's folder when there is one,
+    /// else its own.
+    private var folder: URL? {
+        guard browser == .dia, let shared = supportRoot?.appendingPathComponent(BrowserCareBrowser.chrome.dataFolder, isDirectory: true)
+            .appendingPathComponent("NativeMessagingHosts", isDirectory: true), kind(shared.path) != nil else { return own }
+        return shared
+    }
     var file: URL? { folder?.appendingPathComponent(BrowserCareLink.hostName + ".json") }
 
     private func kind(_ path: String) -> mode_t? {
@@ -416,8 +423,13 @@ struct BrowserCareHostManifest: Sendable {
     }
 
     func state() -> BrowserCareHostState {
-        guard let data, let folder, let file, let dataKind = kind(data.path) else { return .browserMissing }
+        guard let data, let folder, let dataKind = kind(data.path) else { return .browserMissing }
         guard dataKind == S_IFDIR else { return .unreadable }
+        return state(in: folder)
+    }
+
+    private func state(in folder: URL) -> BrowserCareHostState {
+        let file = folder.appendingPathComponent(BrowserCareLink.hostName + ".json")
         if let folderKind = kind(folder.path), folderKind != S_IFDIR { return .unreadable }
         var info = stat()
         guard lstat(file.path, &info) == 0 else { return errno == ENOENT ? .absent : .unreadable }
@@ -461,7 +473,15 @@ struct BrowserCareHostManifest: Sendable {
         default: throw BrowserCareHostError.refused(now)
         }
         guard state() == .current else { throw BrowserCareHostError.failed }
+        clearOld()
         return .current
+    }
+
+    /// Our file in Dia's own folder, from before Dia began to read Chrome's. Of no use there, so nothing is reported.
+    private func clearOld() {
+        guard let own, let folder, own.path != folder.path, kind(own.path) == S_IFDIR else { return }
+        let old = state(in: own)
+        if old == .current || old == .elsewhere { unlink(own.appendingPathComponent(BrowserCareLink.hostName + ".json").path) }
     }
 
     /// Removes our manifest. Anything else stays.
@@ -472,6 +492,7 @@ struct BrowserCareHostManifest: Sendable {
         case .absent, .browserMissing: return before
         case .current, .elsewhere:
             guard unlink(file.path) == 0, state() == .absent else { throw BrowserCareHostError.failed }
+            clearOld()
             return .absent
         case .foreign, .unreadable: throw BrowserCareHostError.refused(before)
         }

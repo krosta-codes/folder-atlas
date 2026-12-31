@@ -31,6 +31,22 @@ extension BrowserCareBrowser {
 enum BrowserCareCopy: Equatable, Sendable { case address, folderPath }
 
 enum BrowserCareWords {
+    /// Dia keeps extension buttons out of sight; its menu bar always lists them.
+    static func click(_ browser: BrowserCareBrowser) -> String {
+        browser == .dia ? "In Dia, choose Extensions > Folder Atlas Browser Care in the menu bar"
+            : "Click the Folder Atlas button in Chrome"
+    }
+
+    static func clickStep(_ browser: BrowserCareBrowser) -> String {
+        browser == .dia
+            ? "With this page open, go to Dia and choose Extensions > Folder Atlas Browser Care in the menu bar at the top of the screen."
+            : "With this page open, click the Folder Atlas button in Chrome's toolbar. If you do not see it, open the extensions menu there (puzzle piece) and pin Folder Atlas Browser Care."
+    }
+
+    static func place(_ browser: BrowserCareBrowser) -> String {
+        browser == .dia ? "of Chrome if there is one, because Dia looks there first, else of Dia" : "of Chrome"
+    }
+
     static let extensionsAddress = "chrome://extensions"
     static let facts = "Private windows never appear. Tab titles and addresses stay in memory only and are dropped when you leave. The browser gives no memory or CPU per tab, only its total."
 
@@ -426,7 +442,7 @@ enum BrowserCareRowItem: Identifiable, Sendable {
             Task { await refresh() }
         } else if was {
             forget()
-            note = "The connection to \(browser.name) ended, and the tab list was dropped. Click the Folder Atlas button in \(browser.name) to connect again."
+            note = "The connection to \(browser.name) ended, and the tab list was dropped. \(BrowserCareWords.click(browser)) to connect again."
             announce(note!)
         }
     }
@@ -907,10 +923,10 @@ struct BrowserCarePane: View {
         if let outcome = model.outcome { result(outcome) }
         step(1, "Connect \(name)", done: model.host == .current) { connectStep }
         step(2, "Add the extension to \(name)", done: false) { extensionStep }
-        step(3, "Click the button in \(name)", done: false) {
-            text("With this page open, click the Folder Atlas button in \(name)'s toolbar. If you do not see it, open the extensions menu there (puzzle piece) and pin Folder Atlas Browser Care.")
+        step(3, "Click the extension in \(name)", done: false) {
+            text(BrowserCareWords.clickStep(model.browser))
             if model.listening && model.host == .current && model.startProblem == nil {
-                quiet("This page is waiting for that click. The button shows ON once connected.")
+                quiet("This page is waiting for that click. Your tabs appear here once it is connected.")
             }
         }
         quiet(BrowserCareWords.facts).font(.callout)
@@ -949,7 +965,7 @@ struct BrowserCarePane: View {
                 text("\(name)'s folder was not found on this Mac. Install \(name) and open it once.")
                 checkAgain
             case .absent:
-                text("Folder Atlas writes one small file into \(name)'s folder, so that the extension can reach this app.")
+                text("Folder Atlas writes one small file that \(name) reads, so that the extension can reach this app.")
                 Button("Connect \(name)…") { model.askConnect() }
                     .buttonStyle(.borderedProminent).controlSize(.large).tint(.teal)
             case .current:
@@ -962,7 +978,7 @@ struct BrowserCarePane: View {
                     Button("Disconnect \(name)…") { model.askDisconnect() }
                 }
             case .foreign:
-                warning("A file with this name already exists in \(name)'s folder and was not made by Folder Atlas. It is never overwritten. Remove it yourself if you do not need it.")
+                warning("A file with this name already exists where \(name) looks for it and was not made by Folder Atlas. It is never overwritten. Remove it yourself if you do not need it.")
                 checkAgain
             case .unreadable:
                 warning("The connection file or its folder cannot be read. It is never overwritten.")
@@ -981,8 +997,8 @@ struct BrowserCarePane: View {
             Text(connect ? "Write the connection file?" : "Remove the connection file?").font(.headline)
                 .accessibilityAddTraits(.isHeader)
             text(connect
-                 ? "The file is \(BrowserCareLink.hostName).json in the NativeMessagingHosts folder of \(name), in your Library. No other file and no \(name) setting is changed."
-                 : "\(name) can then no longer reach Folder Atlas. The extension stays in \(name) until you remove it there yourself.")
+                 ? "The file is \(BrowserCareLink.hostName).json in the NativeMessagingHosts folder \(BrowserCareWords.place(model.browser)), in your Library. No \(name) setting is changed, and no other app's file."
+                 : "\(name) can then no longer reach Folder Atlas. Chrome and Dia can share this file, so if you connected both, both lose the connection. The extension stays in \(name) until you remove it there yourself.")
             HStack(spacing: 10) {
                 Button("Cancel", role: .cancel) { model.cancel() }.keyboardShortcut(.cancelAction)
                 Button(connect ? "Write file" : "Remove file") { Task { await model.confirmSetup() } }

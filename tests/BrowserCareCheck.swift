@@ -156,6 +156,7 @@ func connect(_ engine: BrowserCareEngine, _ host: URL, _ folder: URL, line: UInt
             let own = root.appendingPathComponent("files-" + browser.rawValue)
             try FileManager.default.createDirectory(at: own, withIntermediateDirectories: false)
             try manifest(own, browser)
+            if browser == .dia { try sharedFolder(own) }
         }
         usage()
         await inert()
@@ -323,6 +324,43 @@ func connect(_ engine: BrowserCareEngine, _ host: URL, _ folder: URL, line: UInt
             fails(BrowserCareHostError.refused(.unreadable)) { try manifest.install() }
         }
         expect(try fm.contentsOfDirectory(atPath: real.path).isEmpty, "wrote through a link")
+    }
+
+    /// Dia reads Chrome's folder for connection files when there is one, else its own.
+    static func sharedFolder(_ root: URL) throws {
+        let fm = FileManager.default
+        let support = root.appendingPathComponent("shared")
+        let mine = "/Applications/Folder Atlas.app/" + BrowserCareLink.hostPlace
+        let dia = BrowserCareHostManifest(supportRoot: support, hostPath: mine, browser: .dia)
+        let chrome = BrowserCareHostManifest(supportRoot: support, hostPath: mine, browser: .chrome)
+        let chromeHosts = support.appendingPathComponent("Google/Chrome/NativeMessagingHosts")
+        let diaHosts = support.appendingPathComponent("Dia/User Data/NativeMessagingHosts")
+        func has(_ folder: URL) -> Bool { fm.fileExists(atPath: folder.appendingPathComponent(BrowserCareLink.hostName + ".json").path) }
+
+        try fm.createDirectory(at: chromeHosts, withIntermediateDirectories: true)
+        expect(dia.state() == .browserMissing, "Chrome's folder stands in for a missing Dia")
+        fails(BrowserCareHostError.refused(.browserMissing)) { try dia.install() }
+        try fm.removeItem(at: chromeHosts)
+        try fm.createDirectory(at: support.appendingPathComponent("Dia/User Data"), withIntermediateDirectories: true)
+
+        // Chrome without that folder: Dia's own, and none is made for Chrome.
+        expect(try dia.install() == .current && has(diaHosts) && !fm.fileExists(atPath: chromeHosts.path))
+        // The folder appears later: Dia now looks there, so the old file no longer counts.
+        try fm.createDirectory(at: chromeHosts, withIntermediateDirectories: true)
+        expect(dia.state() == .absent, "still trusts the folder Dia does not read")
+        expect(try dia.install() == .current && has(chromeHosts) && chrome.state() == .current)
+        expect(!has(diaHosts), "left the old file behind")
+        expect(try dia.remove() == .absent && !has(chromeHosts) && chrome.state() == .absent)
+
+        // An old file of someone else stays.
+        let old = diaHosts.appendingPathComponent(BrowserCareLink.hostName + ".json")
+        try Data("other".utf8).write(to: old)
+        expect(try dia.install() == .current)
+        expect(try Data(contentsOf: old) == Data("other".utf8), "touched a file that is not ours")
+        // Connecting Chrome never touches Dia's folder.
+        try fm.removeItem(at: old)
+        try fm.copyItem(at: chrome.file!, to: old)
+        expect(try chrome.install() == .current && has(diaHosts) && chrome.remove() == .absent && has(diaHosts))
     }
 
     static func usage() {
