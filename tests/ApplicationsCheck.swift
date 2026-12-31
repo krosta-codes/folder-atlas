@@ -1,4 +1,4 @@
-// sources: Applications.swift LastUsed.swift
+// sources: Applications.swift LastUsed.swift BrewUpdates.swift SystemCommand.swift
 import AppKit
 import SwiftUI
 
@@ -91,7 +91,7 @@ final class Reads: @unchecked Sendable {
         try fm.createSymbolicLink(at: logs, withDestinationURL: root)
         precondition(simulate(true) == 0 && calls == [logs])
         try await page(root.appendingPathComponent("page"))
-        print("PASS app ownership, scope, process checks, signed feed URL restrictions, offline appcast, simulated residue actions, stale and linked paths, last opened filter on the page")
+        print("PASS app ownership, scope, process checks, signed feed URL restrictions, offline appcast, simulated residue actions, stale and linked paths, last opened filter on the page, update sections")
     }
 
     /// The real page over invented apps in a temporary folder.
@@ -154,11 +154,48 @@ final class Reads: @unchecked Sendable {
         try await shot(model, width: 810, height: 590, "apps-three-months")
         model.filter = "quill"
         try await shot(model, width: 643, height: 420, "apps-empty")
+        try await updates(model, folder)
+    }
+
+    /// The Updates section over an invented Homebrew answer: every app shows up in exactly one list.
+    @MainActor static func updates(_ model: AtlasAppsModel, _ folder: URL) async throws {
+        func cask(_ token: String, _ app: String) -> [String: Any] {
+            let target = folder.appendingPathComponent(app + ".app").path
+            return ["token": token, "name": [app], "installed": "2.5", "auto_updates": false,
+                    "artifacts": [["app": [app + ".app"], "target": target]], "depends_on": [String: Any]()]
+        }
+        let infos = try JSONSerialization.data(withJSONObject:
+            ["formulae": [Any](), "casks": [cask("quill", "Quill"), cask("harbor-mail", "Harbor Mail")]])
+        let outdated = try JSONSerialization.data(withJSONObject: ["formulae": [Any](), "casks": [
+            ["name": "quill", "installed_versions": ["2.5"], "current_version": "3.0", "pinned": false]]])
+        let brew = BrewUpdatesModel(
+            brew: "/nonexistent/brew",
+            run: { call, _ in
+                .exited(status: 0, output: CommandOutput(stdout: call.arguments.first == "info" ? infos : outdated))
+            },
+            launch: { _, _, _, _, _ in nil }, runningPaths: { [] }, library: folder.appendingPathComponent("library"),
+            dataDate: { Date(timeIntervalSince1970: 1_760_000_000) }, writable: { _ in true })
+        model.filter = ""
+        model.tab = 1
+        try await shot(model, brew, width: 643, height: 900, "apps-updates")
+        precondition(brew.managedAppPaths.count == 2, "the section read the list")
+        func others() -> [String] { model.others(managed: brew.managedAppPaths).map(\.name) }
+        precondition(others() == ["Cloud Sketch", "Meadow Player", "Northern Lights Photo Studio Professional Edition"])
+        precondition(model.listed.map(\.name) == ["Amber Notes"])
+        model.showsOthers = true
+        try await shot(model, brew, width: 643, height: 1100, "apps-updates-others")
+        model.filter = "meadow"
+        precondition(others() == ["Meadow Player"])
+        try await shot(model, brew, width: 643, height: 700, "apps-updates-filter")
+        let system = AtlasAppsModel(home: folder, writableRoots: [], systemRoots: [folder]) { _, _ in nil }
+        system.reload()
+        while system.loading { try await Task.sleep(for: .milliseconds(10)) }
+        precondition(system.apps.count == 6 && system.others(managed: []).isEmpty, "macOS updates its own apps")
     }
 
     /// The real view, drawn by AppKit in a window that is never shown. Showing it reloads the model.
-    @MainActor static func shot(_ model: AtlasAppsModel, width: CGFloat, height: CGFloat, _ name: String) async throws {
-        let view = ApplicationsPane(model: model).background(Color(red: 0.044, green: 0.061, blue: 0.125))
+    @MainActor static func shot(_ model: AtlasAppsModel, _ brew: BrewUpdatesModel? = nil, width: CGFloat, height: CGFloat, _ name: String) async throws {
+        let view = ApplicationsPane(model: model, brew: brew).background(Color(red: 0.044, green: 0.061, blue: 0.125))
         let host = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: height),
                               styleMask: [.borderless], backing: .buffered, defer: false)

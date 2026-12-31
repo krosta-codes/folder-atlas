@@ -77,50 +77,6 @@ func atlasRate(_ data: [String: UInt64], since old: [String: UInt64], seconds: D
     return Int64(delta / seconds)
 }
 
-struct StartupRecord: Identifiable {
-    let id: URL
-    let scope: String
-    let issue: Bool
-}
-
-private func readStartupFile(_ url: URL) -> Data? {
-    let descriptor = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
-    guard descriptor >= 0 else { return nil }
-    let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-    var info = stat()
-    guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-          info.st_size <= 1_048_576,
-          let data = try? file.read(upToCount: 1_048_577), data.count == info.st_size else { return nil }
-    return data
-}
-
-func atlasStartup(_ locations: [(URL, String)], validate: Bool) -> (items: [StartupRecord], inaccessible: Int) {
-    var rows = [StartupRecord]()
-    var inaccessible = 0
-    for (directory, scope) in locations {
-        guard let urls = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil,
-                                                                    options: .skipsHiddenFiles) else {
-            inaccessible += 1
-            continue
-        }
-        for file in urls where file.pathExtension == "plist" {
-            guard let keys = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
-                  keys.isRegularFile == true, keys.isSymbolicLink == false else { continue }
-            var issue = false
-            if validate {
-                if (keys.fileSize ?? Int.max) <= 1_048_576,
-                   let bytes = readStartupFile(file),
-                   let plist = try? PropertyListSerialization.propertyList(from: bytes, format: nil) as? [String: Any],
-                   let label = plist["Label"] as? String, !label.isEmpty {
-                    issue = false
-                } else { issue = true }
-            }
-            rows.append(StartupRecord(id: file, scope: scope, issue: issue))
-        }
-    }
-    return (rows.sorted { $0.id.lastPathComponent < $1.id.lastPathComponent }, inaccessible)
-}
-
 private func atlasSize(_ bytes: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 }
@@ -132,10 +88,8 @@ private func atlasSize(_ bytes: Int64) -> String {
     @Published var battery = "Sampling…"
     @Published var disk = "Sampling…"
     @Published var network = "Sampling…"
-    @Published var rows: [StartupRecord] = []
     @Published var activity = ""
     @Published var message = ""
-    @Published var inventory = ""
     @Published var confirm = false
 
     func observe() async {
@@ -176,22 +130,6 @@ private func atlasSize(_ bytes: Int64) -> String {
             cycle += 1
             do { try await Task.sleep(for: .seconds(cycle == 1 ? 1 : 4), tolerance: .milliseconds(500)) }
             catch { return }
-        }
-    }
-
-    func inspect(_ validate: Bool) {
-        guard activity.isEmpty else { return }
-        activity = validate ? "Checking property lists…" : "Reading startup folders…"
-        Task {
-            let result = await Task.detached(priority: .utility) {
-                atlasStartup([(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents"), "User agent"),
-                              (URL(fileURLWithPath: "/Library/LaunchAgents"), "Shared agent"),
-                              (URL(fileURLWithPath: "/Library/LaunchDaemons"), "Daemon")], validate: validate)
-            }.value
-            rows = result.items
-            inventory = "\(rows.count) definitions" + (result.inaccessible > 0 ? " · \(result.inaccessible) folders unavailable" : "")
-            message = validate ? "\(rows.filter(\.issue).count) need review. Checked plist format and Label for files up to 1 MB." : ""
-            activity = ""
         }
     }
 
@@ -263,7 +201,6 @@ struct PerformancePane: View {
                 Divider()
                 Text("Maintenance").font(.title2.bold())
                 HStack {
-                    Button("Check startup files") { model.inspect(true) }.studioElement("performance.startup", "Startup check")
                     Button("Reload Quick Look…") { model.confirm = true }.studioElement("performance.preview", "Preview refresh")
                 }.disabled(!model.activity.isEmpty)
                 if !model.activity.isEmpty {
@@ -273,31 +210,10 @@ struct PerformancePane: View {
                 }
                 MaintenanceSection()
                 Divider()
-                Text("Login & background items").font(.title2.bold())
-                Text("Manage login apps and background permissions in System Settings. The list below shows installed launch definitions, including inactive ones.")
-                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Link("Open Login Items", destination: URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
-                    Spacer()
-                    Text(model.inventory).foregroundStyle(.secondary)
-                    Button { model.inspect(false) } label: { Image(systemName: "arrow.clockwise") }
-                        .disabled(!model.activity.isEmpty).help("Refresh inventory")
-                }
-                ForEach(model.rows) { row in
-                    HStack {
-                        Image(systemName: row.issue ? "exclamationmark.triangle.fill" : "doc.text")
-                            .foregroundStyle(row.issue ? Color.orange : Color.secondary)
-                        Text(row.id.deletingPathExtension().lastPathComponent).lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Text(row.scope).foregroundStyle(.secondary)
-                        Button { NSWorkspace.shared.activateFileViewerSelecting([row.id]) } label: {
-                            Image(systemName: "magnifyingglass")
-                        }.buttonStyle(.borderless).help("Reveal in Finder")
-                    }.padding(10).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
-                }
+                StartupSection(model: .shared)
             }.padding(24)
         }
-        .task { model.inspect(false); await model.observe() }
+        .task { await model.observe() }
         .alert("Reload Quick Look generators?", isPresented: $model.confirm) {
             Button("Cancel", role: .cancel) {}
             Button("Reload") { model.refreshPreviews() }

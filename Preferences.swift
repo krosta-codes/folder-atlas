@@ -165,11 +165,11 @@ struct AtlasSettings: View {
                                 case .deferred: Text(result.message)
                                 case .newer(let version):
                                     if let page = Releases.page(version: version) { Link("Review version " + version, destination: page) }
-                                    SignedInstallButton(version: version, busy: { model.busy || Sentinel.shared.running != nil })
+                                    SignedInstallButton(version: version, busy: { model.blocksInstall })
                                 }
                             } else { Text(result.message).fixedSize(horizontal: false, vertical: true) }
                             if !Releases.configured, case .newer(let version) = result {
-                                LocalUpdateButton(source: preferences.source, version: version, busy: { model.busy || Sentinel.shared.running != nil })
+                                LocalUpdateButton(source: preferences.source, version: version, busy: { model.blocksInstall })
                                 Button("Show Update Script in Finder") {
                                     NSWorkspace.shared.activateFileViewerSelecting([preferences.source.appendingPathComponent("update.sh")])
                                 }

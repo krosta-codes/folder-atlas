@@ -1,4 +1,4 @@
-// sources: Health.swift Monitor.swift MonitorDetail.swift Readings.swift TopApps.swift SpeedTest.swift SystemCommand.swift Scan.swift Presence.swift Maintenance.swift AtlasPanel.swift
+// sources: Health.swift Monitor.swift MonitorDetail.swift Readings.swift TopApps.swift SpeedTest.swift SystemCommand.swift Scan.swift Presence.swift Maintenance.swift AtlasPanel.swift StartupItems.swift
 import SwiftUI
 
 actor Flag {

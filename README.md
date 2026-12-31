@@ -22,6 +22,8 @@ I wanted to click through my disk without waiting. My own first version started 
 - Finds exact duplicates and similar photos. You pick what goes to the Trash, and at least one file of every group always stays.
 - Shows which apps have sensitive permissions and resets a single one after you confirm.
 - Flushes DNS, rebuilds the Spotlight or Mail index and thins local snapshots, each only when you ask.
+- Updates one Homebrew app at a time, and opens the right updater for every other app.
+- Switches login and background programs off and on again. Their files stay where they are.
 - Turns the displays black and can lock keys and clicks for up to two minutes while you clean. Cmd+Esc stops it.
 - Sits in the menu bar with free space, CPU, memory, battery and network.
 - Runs without an account, telemetry or AI. A model for the assistant is optional.
@@ -82,6 +84,8 @@ None needed. The app shows "On this Mac" and keeps its settings for your macOS u
 | Activity history (dates, counts, sizes) | stays on your Mac | Activity, Keep summaries |
 | Update check | a request to GitHub | Settings, Updates |
 | App update lookups | the app's own publisher, only when you ask | do not run it |
+| Homebrew app list | read on your Mac; Refresh list contacts GitHub and Homebrew's servers, an update downloads from the app's vendor | do not press them |
+| Update logs and startup changes | stay on your Mac, in `~/Library/Logs/Folder Atlas` and the app's settings | delete the logs |
 | Assistant questions and summary sizes | your chosen provider, only if you set one | `AI_PROVIDER=none` |
 
 ## Known quirks

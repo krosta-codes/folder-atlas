@@ -7,6 +7,8 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
         if let icon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap(NSImage.init(contentsOf:)) {
             NSApp.applicationIconImage = icon
         }
+        // Picks up a Homebrew update that was running when the app was last closed.
+        _ = BrewUpdatesModel.shared
         if Presence.monitor && Presence.openedAtLogin(NSAppleEventManager.shared().currentAppleEvent) {
             Presence.windows.forEach { $0.alphaValue = 0 }
             DispatchQueue.main.async {
@@ -178,6 +180,10 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
     }
     var moving: Bool { cleanup.moving != nil || duplicates.moving != nil }
     var busy: Bool { moving || MaintenanceModel.shared.running != nil || duplicates.planning || PhotoReview.moves > 0 || smartJob != nil || job != nil || cleanup.job != nil || duplicates.job != nil }
+    /// Installing over the app waits for scans, moves, Homebrew and startup changes. Scans do not wait for the last two.
+    var blocksInstall: Bool {
+        busy || Sentinel.shared.running != nil || BrewUpdatesModel.shared.running || StartupModel.shared.running != nil
+    }
     @Published var query = ""
     @Published var untouchedOnly = false
     func cleanupMoved(_ urls: [URL]) {

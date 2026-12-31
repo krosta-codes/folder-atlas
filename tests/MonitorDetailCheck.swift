@@ -1,4 +1,4 @@
-// sources: MonitorDetail.swift Readings.swift TopApps.swift SpeedTest.swift SystemCommand.swift Scan.swift Health.swift Monitor.swift Maintenance.swift AtlasPanel.swift
+// sources: MonitorDetail.swift Readings.swift TopApps.swift SpeedTest.swift SystemCommand.swift Scan.swift Health.swift Monitor.swift Maintenance.swift AtlasPanel.swift StartupItems.swift
 import SwiftUI
 
 @MainActor final class Calls { var quit: [pid_t] = [] ; var apps = 0 }

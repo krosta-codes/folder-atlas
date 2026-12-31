@@ -334,11 +334,18 @@ struct BrewReport: Equatable {
 
 @MainActor final class BrewUpdatesModel: ObservableObject {
     /// One per app, so an update stays visible and stays the only one after leaving the page.
+#if HEALTH_TEST
+    /// Test builds never reach the real Homebrew, its marker or its logs.
+    static let shared = BrewUpdatesModel(brew: nil, run: { _, _ in .couldNotLaunch }, launch: { _, _, _, _, _ in nil },
+                                         runningPaths: { [] }, library: URL(fileURLWithPath: "/nonexistent"),
+                                         dataDate: { nil }, writable: { _ in false })
+#else
     static let shared: BrewUpdatesModel = {
         let model = BrewUpdatesModel()
         model.restore()
         return model
     }()
+#endif
 
     typealias Runner = @Sendable (CommandInvocation, [String: String]) async -> CommandResult
     typealias Launcher = (_ tool: String, _ arguments: [String], _ environment: [String: String], _ log: URL,
@@ -630,8 +637,12 @@ struct OtherAppUpdateButton: View {
 /// Does not scroll by itself; place it inside the page's scroll view.
 struct BrewUpdatesSection: View {
     @ObservedObject private var model: BrewUpdatesModel
+    private let filter: String
 
-    init(model: BrewUpdatesModel? = nil) { self.model = model ?? .shared }
+    init(model: BrewUpdatesModel? = nil, filter: String = "") {
+        self.model = model ?? .shared
+        self.filter = filter
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -685,10 +696,13 @@ struct BrewUpdatesSection: View {
             note(text)
             Button("Try again") { Task { await model.load() } }.disabled(model.running)
         case .listed(let rows):
+            let shown = rows.filter { filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter) }
             if rows.isEmpty {
                 note("No outdated Homebrew apps in Homebrew's data.")
+            } else if shown.isEmpty {
+                note("No outdated Homebrew app matches the filter.")
             }
-            ForEach(rows) { row in
+            ForEach(shown) { row in
                 if model.job?.token != row.id { rowCard(row) }
             }
             Text("Apps that update themselves appear only when the installed copy is behind. Casks without a version number are left out, because checking them would download them.")

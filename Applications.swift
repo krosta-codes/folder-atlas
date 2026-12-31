@@ -248,6 +248,7 @@ private func lookupRelease(_ item: AtlasApplication) async -> String {
     @Published var checks: [URL: String] = [:]
     @Published var progress = ""
     @Published var age = LastUsedFilter.all
+    @Published var showsOthers = false
     @Published private(set) var lastUsed: [URL: Date] = [:]
     private var loadedAt = Date()
     var batch: Task<Void, Never>?
@@ -272,6 +273,16 @@ private func lookupRelease(_ item: AtlasApplication) async -> String {
             (tab == 0 || item.feed != nil) &&
             (filter.isEmpty || item.name.localizedCaseInsensitiveContains(filter)) &&
             (tab != 0 || age.includes(lastUsed[item.url], now: loadedAt))
+        }
+    }
+
+    /// Apps that neither Homebrew manages nor a supported feed covers. macOS updates its own apps.
+    func others(managed: Set<String>) -> [AtlasApplication] {
+        apps.filter { item in
+            item.feed == nil && !managed.contains(item.url.path) &&
+            !systemRoots.contains { item.url.path.hasPrefix($0.path + "/") } &&
+            item.bundle != Bundle.main.bundleIdentifier &&
+            (filter.isEmpty || item.name.localizedCaseInsensitiveContains(filter))
         }
     }
 
@@ -393,9 +404,13 @@ private func lookupRelease(_ item: AtlasApplication) async -> String {
 
 struct ApplicationsPane: View {
     @StateObject private var model = AtlasAppsModel()
+    @ObservedObject private var brew: BrewUpdatesModel
 
-    init() {}
-    init(model: AtlasAppsModel) { _model = StateObject(wrappedValue: model) }
+    init() { brew = .shared }
+    init(model: AtlasAppsModel, brew: BrewUpdatesModel? = nil) {
+        _model = StateObject(wrappedValue: model)
+        self.brew = brew ?? .shared
+    }
 
     private func reveal(_ url: URL) -> some View {
         Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
@@ -422,9 +437,62 @@ struct ApplicationsPane: View {
             } else {
                 reveal(item.url)
                 if item.eligible(roots: model.writableRoots, ownBundle: Bundle.main.bundleIdentifier, running: []) {
-                    Button("Uninstall…") { model.confirm(item) }.disabled(!model.progress.isEmpty || model.loading)
+                    Button("Uninstall…") { model.confirm(item) }.disabled(!model.progress.isEmpty || model.loading || brew.running)
                 } else { Image(systemName: "lock.fill").frame(width: 76).help("Protected or managed app") }
             }
+        }
+        .padding(12).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder private var updates: some View {
+        BrewUpdatesSection(model: brew, filter: model.filter)
+        heading("Apps with their own update feed")
+        HStack {
+            Text("Checks the app's signature, then asks its publisher for the newest version. Install updates inside each app.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Spacer()
+            if model.progress.isEmpty {
+                Button("Check Listed (\(model.listed.count))") { model.check(model.listed) }
+                    .disabled(model.listed.isEmpty || model.loading)
+            } else {
+                Text(model.progress)
+                Button("Stop") { model.batch?.cancel() }
+            }
+        }
+        let entries = model.listed
+        if entries.isEmpty && !model.loading { Text("No matching supported feeds").padding(.vertical, 6) }
+        ForEach(entries) { item in appRow(item) }
+        let others = model.others(managed: brew.managedAppPaths)
+        heading("Other apps")
+        Text("Folder Atlas cannot see whether these have an update. Each one updates itself or through the App Store.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if others.isEmpty {
+            if !model.loading { Text("No matching apps").padding(.vertical, 6) }
+        } else {
+            HStack {
+                Button(model.showsOthers ? "Hide" : "Show \(others.count) apps") { model.showsOthers.toggle() }
+                    .studioElement("apps.others", "Show other apps")
+                Button("Open App Store Updates") {
+                    if let url = URL(string: "macappstore://showUpdatesPage") { NSWorkspace.shared.open(url) }
+                }
+            }
+            if model.showsOthers { ForEach(others) { item in otherRow(item) } }
+        }
+    }
+
+    private func heading(_ text: String) -> some View {
+        Text(text).font(.title2.bold()).accessibilityAddTraits(.isHeader).padding(.top, 14)
+    }
+
+    private func otherRow(_ item: AtlasApplication) -> some View {
+        HStack(spacing: 10) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path)).resizable().frame(width: 34, height: 34)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.name).fontWeight(.semibold)
+                Text(item.version).font(.caption).foregroundStyle(.secondary)
+            }.lineLimit(1)
+            Spacer()
+            OtherAppUpdateButton(app: item.url)
         }
         .padding(12).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
     }
@@ -445,19 +513,8 @@ struct ApplicationsPane: View {
             if model.tab == 0 {
                 Text("Top-level apps in Applications, your Applications folder and System Applications. Only eligible user-owned apps can move to Trash.")
             } else if model.tab == 1 {
-                HStack {
-                    Text("Eligible Sparkle feeds. Signature checked before contact. Install updates inside each app.").font(.callout)
-                    if model.progress.isEmpty {
-                        Button("Check Listed (\(model.listed.count))") { model.check(model.listed) }.disabled(model.listed.isEmpty || model.loading)
-                    } else {
-                        Text(model.progress)
-                        Button("Stop") { model.batch?.cancel() }
-                    }
-                    Spacer()
-                    Button("App Store") {
-                        if let url = URL(string: "macappstore://showUpdatesPage") { NSWorkspace.shared.open(url) }
-                    }
-                }
+                Text("Homebrew apps can be updated here. Every other app is updated by its own updater or the App Store.")
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text("Caches and logs without a matching app in this inventory. They may still be in use. Inspect in Finder.")
             }
@@ -473,7 +530,7 @@ struct ApplicationsPane: View {
                 Text("macOS does not record a date for every app.").font(.caption).foregroundStyle(.secondary)
             }
             ScrollView {
-                LazyVStack(spacing: 7) {
+                LazyVStack(alignment: .leading, spacing: 7) {
                     if model.tab == 2 {
                         let entries = model.leftovers.filter { model.filter.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(model.filter) }
                         if entries.isEmpty { Text("No matching folders").padding() }
@@ -486,11 +543,12 @@ struct ApplicationsPane: View {
                                 reveal(url)
                             }.padding(12).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
                         }
+                    } else if model.tab == 1 {
+                        updates
                     } else {
                         let entries = model.listed
                         if entries.isEmpty && !model.loading {
-                            Text(model.tab == 1 ? "No matching supported feeds" :
-                                    model.age == .all ? "No matching apps" :
+                            Text(model.age == .all ? "No matching apps" :
                                     "No apps match the current filters.").padding()
                         }
                         ForEach(entries) { item in appRow(item) }
