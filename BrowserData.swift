@@ -869,7 +869,7 @@ struct BrowserData: Sendable {
             return result(.refused(why))
         }
         if putBack(backup.folder, to: target) { return result(.restoredBackup) }
-        return result(.restoreFailed("The backup could not be put back.", backup: backup.folder.path + " (state before: " + current.path + ")"))
+        return result(.restoreFailed("The file did not take the backup.", backup: backup.folder.path + " (state before: " + current.path + ")"))
     }
 
     /// For a file that no longer passes the check: kept as it is, not offered for restoring.
