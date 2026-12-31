@@ -33,8 +33,97 @@ struct MonitorSnapshot {
     var low: Bool { used.map { $0 >= 0.9 } ?? false }
 }
 
-enum MonitorAction: String, Hashable {
+enum MonitorAction: String, Hashable, CaseIterable {
     case storage, cpu, memory, battery, network, protection, activity, scan, alerts, settings, updates, quit, main
+
+    /// The panel a card opens in place. Nil for actions that do something else.
+    var topic: MonitorTopic? {
+        switch self {
+        case .storage: .disk
+        case .cpu: .cpu
+        case .memory: .memory
+        case .battery: .battery
+        case .network: .network
+        case .protection, .activity, .scan, .alerts, .settings, .updates, .quit, .main: nil
+        }
+    }
+}
+
+/// Which detail panel is open. It holds the panel's model, so closing stops its work without waiting for a view.
+@MainActor final class MonitorNavigation: ObservableObject {
+    @Published private(set) var detail: MonitorDetailModel?
+    private let make: @MainActor (MonitorTopic, FolderIndex?) -> MonitorDetailModel
+
+    init(make: (@MainActor (MonitorTopic, FolderIndex?) -> MonitorDetailModel)? = nil) {
+        self.make = make ?? { MonitorDetailModel(topic: $0, folders: $1) }
+    }
+
+    /// False when the action has no panel.
+    func open(_ action: MonitorAction, folders: FolderIndex?, noBattery: Bool) -> Bool {
+        guard let topic = action.topic else { return false }
+        close()
+        let model = make(topic, folders)
+        model.refresh(noBattery: noBattery)
+        detail = model
+        return true
+    }
+
+    func close() {
+        guard let open = detail else { return }
+        open.leave()
+        detail = nil
+    }
+}
+
+/// Closing the menu bar panel only orders its window out, and SwiftUI may keep the content alive,
+/// so onDisappear is not enough. The panel's own window says when it is gone.
+struct PanelClose: NSViewRepresentable {
+    let closed: () -> Void
+    final class Anchor: NSView {
+        var closed: () -> Void = {}
+        private var observers = [NSObjectProtocol]()
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            func on(_ name: Notification.Name, _ action: @escaping (Anchor) -> Void) {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { [weak self] _ in
+                    if let self { action(self) }
+                })
+            }
+            // A menu bar panel closes when it loses the keyboard; being ordered out covers every other way.
+            on(NSWindow.didResignKeyNotification) { $0.closed() }
+            on(NSWindow.didChangeOcclusionStateNotification) { if $0.window?.isVisible == false { $0.closed() } }
+        }
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+    }
+    func makeNSView(context: Context) -> Anchor { let view = Anchor(); view.closed = closed; return view }
+    func updateNSView(_ view: Anchor, context: Context) { view.closed = closed }
+}
+
+/// The content of the menu bar panel: the dashboard, or one detail panel in its place.
+struct MonitorPanel: View {
+    @ObservedObject var navigation: MonitorNavigation
+    let live: MonitorSnapshot
+    var maxHeight: CGFloat = 720
+    let reviewStorage: () -> Void
+    let dashboard: MonitorDashboard
+
+    var body: some View {
+        // One container for both, so the sampling task and the docking attached to it are not restarted.
+        ZStack {
+            if let model = navigation.detail {
+                MonitorDetail(model: model, live: live, maxHeight: maxHeight,
+                              back: navigation.close, reviewStorage: reviewStorage)
+                    .id(ObjectIdentifier(model))
+            } else {
+                dashboard
+            }
+        }
+        .background(PanelClose(closed: navigation.close))
+    }
 }
 
 private struct MonitorTile<Content: View>: View {
@@ -130,7 +219,7 @@ struct MonitorDashboard: View {
                     Image(systemName: icon).foregroundStyle(color).frame(width: 17)
                     Text(name).font(.system(size: 13, weight: .semibold))
                     Spacer(minLength: 0)
-                    Image(systemName: "arrow.up.right").font(.caption.bold()).foregroundStyle(active ? color : .white.opacity(0.28))
+                    Image(systemName: key.topic == nil ? "arrow.up.right" : "chevron.right").font(.caption.bold()).foregroundStyle(active ? color : .white.opacity(0.28))
                 }
                 HStack(spacing: 4) {
                     Text(value).font(.system(size: 18, weight: .semibold, design: .rounded)).monospacedDigit()
@@ -164,7 +253,7 @@ struct MonitorDashboard: View {
     private var storage: some View {
         let color = data.low ? peach : aqua
         let capacity = data.capacity?.formatted(.byteCount(style: .file)) ?? "Unknown"
-        return MonitorTile(tint: color, hint: "Explore Space Map", perform: { route(.storage) }, previewHover: previewHover == .storage) { active in
+        return MonitorTile(tint: color, hint: "Shows disk details", perform: { route(.storage) }, previewHover: previewHover == .storage) { active in
             HStack(spacing: 16) {
                 ZStack {
                     if let used = data.used { gauge(used, color) }
@@ -174,11 +263,13 @@ struct MonitorDashboard: View {
                     Text("Startup disk").font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
                     Text(data.free.map { $0.formatted(.byteCount(style: .file)) + " free" } ?? "Unavailable")
                         .font(.system(size: 23, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
-                    Text(data.used.map { "\(Int(($0 * 100).rounded()))% used of \(capacity)" } ?? "Capacity unavailable")
+                    let shares = MonitorDetailData.diskShares(data.used == nil ? nil : data.free.flatMap { free in
+                        data.capacity.map { 100 * Double(free) / Double($0) } })
+                    Text(shares.map { "\($0.used)% used of \(capacity)" } ?? "Capacity unavailable")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Label("Space Map", systemImage: active ? "arrow.up.right" : "circle.hexagongrid.fill")
+                Label("Details", systemImage: "chevron.right")
                     .font(.caption.bold()).foregroundStyle(color).fixedSize()
             }.padding(.horizontal, 3)
         }
@@ -187,15 +278,15 @@ struct MonitorDashboard: View {
     private var metrics: some View {
         return VStack(spacing: 9) {
             HStack(spacing: 9) {
-                card(.cpu, "CPU", "cpu", aqua, data.cpu, "\(ProcessInfo.processInfo.activeProcessorCount) active cores", "View performance")
+                card(.cpu, "CPU", "cpu", aqua, data.cpu, "\(ProcessInfo.processInfo.activeProcessorCount) active cores", "Shows CPU details")
                 card(.memory, "Memory", "memorychip", lilac,
                      data.memory?.formatted(.byteCount(style: .memory)) ?? "Unavailable",
-                     data.totalMemory.formatted(.byteCount(style: .memory)) + " installed", "View performance")
+                     data.totalMemory.formatted(.byteCount(style: .memory)) + " installed", "Shows memory details")
             }
             HStack(spacing: 9) {
                 card(.battery, "Battery", "battery.75percent", .green, data.battery,
-                     ProcessInfo.processInfo.isLowPowerModeEnabled ? "Low Power Mode" : data.power, "View performance")
-                card(.network, "Network", "arrow.up.arrow.down", blue, "↓ " + data.incoming, "↑ " + data.outgoing, "View performance")
+                     ProcessInfo.processInfo.isLowPowerModeEnabled ? "Low Power Mode" : data.power, "Shows battery details")
+                card(.network, "Network", "arrow.up.arrow.down", blue, "↓ " + data.incoming, "↑ " + data.outgoing, "Shows network details")
             }
             HStack(spacing: 9) {
                 card(.protection, "Protection", "shield.lefthalf.filled", peach,
@@ -316,11 +407,13 @@ struct AtlasMonitorMenu: View {
     @ObservedObject var preferences: Preferences
     @StateObject private var model = HealthModel()
     @ObservedObject private var monitor = Sentinel.shared
+    @StateObject private var navigation = MonitorNavigation()
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
     @AppStorage("activity") private var activity = Data()
 
     private func route(_ key: MonitorAction) {
+        if navigation.open(key, folders: owner.atlas, noBattery: model.snapshot.battery == "No battery") { return }
         switch key {
         case .settings, .updates:
             preferences.page = key == .updates ? .updates : .general
@@ -333,14 +426,17 @@ struct AtlasMonitorMenu: View {
             openSettings()
             return
         case .quit: NSApp.terminate(nil); return
-        case .storage: owner.tool = .bubbles
-        case .cpu, .memory, .battery, .network: owner.tool = .performance
+        case .storage, .cpu, .memory, .battery, .network: return // opened in place above
         case .activity: owner.tool = .activity
         case .protection: owner.tool = .protection
         case .alerts: owner.tool = .automation
         case .scan: owner.tool = .smart
         case .main: break
         }
+        showMain()
+    }
+
+    private func showMain() {
         NSApp.setActivationPolicy(.regular)
         openWindow(id: "main")
         NSApp.activate(ignoringOtherApps: true)
@@ -354,10 +450,13 @@ struct AtlasMonitorMenu: View {
             model.snapshot.low ? "Storage is running low. Review large files." :
             owner.stale ? "Refresh storage totals after cleanup." :
             "Check storage and review old files."
-        MonitorDashboard(data: model.snapshot, scanner: LocalProtection.engine() != nil,
+        MonitorPanel(navigation: navigation, live: model.snapshot,
+                     maxHeight: MonitorDetail.height(visible: NSScreen.main?.visibleFrame.height),
+                     reviewStorage: { owner.tool = .bubbles; showMain() },
+                     dashboard: MonitorDashboard(data: model.snapshot, scanner: LocalProtection.engine() != nil,
                          activity: monitor.running != nil ? "Scanning…" : latest?.kind ?? "No history",
                          recent: latest?.time.formatted(date: .abbreviated, time: .shortened) ?? "View activity",
-                         suggestion: prompt, scanning: running, route: route)
+                         suggestion: prompt, scanning: running, route: route))
             .background(RightEdge(animate: animate))
             .studioRoot("Menu bar", satellite: true) { route(.main) }
             .task { await model.observe() }

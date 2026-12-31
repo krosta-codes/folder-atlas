@@ -29,20 +29,8 @@ private func cpuTicks() -> HealthTicks? {
     return HealthTicks(busy: UInt64(ticks.0) + UInt64(ticks.1) + UInt64(ticks.3), idle: UInt64(ticks.2))
 }
 
-private func memoryBytes() -> Int64? {
-    var info = vm_statistics64()
-    var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / 4)
-    let capacity = Int(count)
-    let host = mach_host_self()
-    defer { mach_port_deallocate(mach_task_self_, host) }
-    let status = withUnsafeMutablePointer(to: &info) {
-        $0.withMemoryRebound(to: integer_t.self, capacity: capacity) {
-            host_statistics64(host, HOST_VM_INFO64, $0, &count)
-        }
-    }
-    guard status == KERN_SUCCESS else { return nil }
-    return (Int64(info.active_count) + Int64(info.wire_count) + Int64(info.compressor_page_count)) * Int64(getpagesize())
-}
+/// The same figure the memory panel shows.
+func usedMemory(_ read: () -> MemorySplit? = MemorySplit.read) -> Int64? { read()?.used }
 
 private func batteryText() -> (String, String) {
     guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
@@ -168,7 +156,7 @@ private func atlasSize(_ bytes: Int64) -> String {
                 sample.incoming = MonitorSnapshot.rate(".in", counters, traffic, seconds)
                 sample.outgoing = MonitorSnapshot.rate(".out", counters, traffic, seconds)
             }
-            sample.memory = memoryBytes()
+            sample.memory = usedMemory()
             ram = sample.memory.map(atlasSize) ?? "Unavailable"
             if cycle % 4 == 0 {
                 let level = batteryText()
@@ -237,12 +225,12 @@ private struct ResourceTiles: View {
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 260 : 148), spacing: 10)], spacing: 10) {
             tile("CPU", "cpu", model.cpu, .mint)
-            tile("Active RAM¹", "memorychip", model.ram, .cyan)
+            tile("Memory used¹", "memorychip", model.ram, .cyan)
             tile("Battery", "battery.75percent", model.battery, .green)
             tile("Disk free", "internaldrive", model.disk, .orange)
             tile("Network ↕", "network", model.network, .purple)
         }
-        Text("¹ Active, wired and compressed memory. Network combines incoming and outgoing Ethernet and Wi-Fi traffic.")
+        Text("¹ App, wired and compressed memory. Network combines incoming and outgoing Ethernet and Wi-Fi traffic.")
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
     private func tile(_ title: String, _ symbol: String, _ value: String, _ color: Color) -> some View {

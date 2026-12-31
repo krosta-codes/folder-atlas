@@ -93,6 +93,14 @@ struct MonitorDetailData {
     var someDenied = false
     var quit = QuitFlow()
 
+    /// Whole percents that add up to 100. Free rounds down, so a disk never looks emptier than it is.
+    static func diskShares(_ freePercent: Double?) -> (used: Int, free: Int)? {
+        freePercent.map { let free = Int($0.rounded(.down)); return (100 - free, free) }
+    }
+
+    /// An interface that is only called what the connection is called says nothing new.
+    var showsInterface: Bool { network.map { $0.name != $0.kind.rawValue } ?? true }
+
     var missing: String { loading ? "Reading…" : "Not available" }
     /// The only way a value that may be absent gets on screen.
     func text(_ value: String?) -> String { value ?? missing }
@@ -247,25 +255,24 @@ struct MonitorDetailSources {
     }
 }
 
-/// The detail panel as the menu uses it.
+/// The detail panel as the menu uses it. The menu owns the model, so it can stop it when the panel closes.
 struct MonitorDetail: View {
     let live: MonitorSnapshot
     let maxHeight: CGFloat
     let back: () -> Void
     let reviewStorage: () -> Void
-    @StateObject private var model: MonitorDetailModel
-    @StateObject private var speed: SpeedTest
+    @ObservedObject private var model: MonitorDetailModel
+    @ObservedObject private var speed: SpeedTest
 
-    /// Give the view `.id(topic)` so another topic gets its own readings.
-    init(topic: MonitorTopic, live: MonitorSnapshot, folders: FolderIndex?, maxHeight: CGFloat = 720,
+    /// Give the view an `id` per model, so another panel starts scrolled to the top.
+    init(model: MonitorDetailModel, live: MonitorSnapshot, maxHeight: CGFloat = 720,
          back: @escaping () -> Void, reviewStorage: @escaping () -> Void) {
         self.live = live
         self.maxHeight = maxHeight
         self.back = back
         self.reviewStorage = reviewStorage
-        let test = SpeedTest()
-        _speed = StateObject(wrappedValue: test)
-        _model = StateObject(wrappedValue: MonitorDetailModel(topic: topic, folders: folders, speed: test))
+        self.model = model
+        speed = model.speed
     }
 
     /// Room under the menu bar, never more than the panel needs on a large screen.
@@ -289,7 +296,6 @@ struct MonitorDetail: View {
             cancelQuit: model.cancelQuit,
             startSpeedTest: { model.speed.start() },
             stopSpeedTest: { model.speed.stop() }))
-            .task { await model.load(noBattery: noBattery) }
             .onDisappear { model.leave() }
     }
 }
@@ -498,14 +504,15 @@ struct MonitorDetailView: View {
     @ViewBuilder private var disk: some View {
         let disk = data.disk
         let free = AtlasRating.rate(.diskFree, disk?.freePercent)
-        let used = disk?.freePercent.map { 1 - $0 / 100 }
+        let shares = MonitorDetailData.diskShares(disk?.freePercent)
+        let used = shares.map { Double($0.used) / 100 }
         hero(ring(used, "Startup disk used", caption: "used", color: free.level == .warning ? orange : aqua)) {
             fact("Used", fileSize(disk?.capacity.flatMap { total in disk?.free.map { total - $0 } }))
             fact("Free", fileSize(disk?.free))
             fact("Capacity", fileSize(disk?.capacity))
             fact("Format", disk?.fileSystem)
         }
-        cards(card("Free space", disk?.freePercent.map { "\(Int($0.rounded(.down)))%" }, free),
+        cards(card("Free space", shares.map { "\($0.free)%" }, free),
               card("SMART status", disk?.smartStatus, Self.smartRating(disk?.smartStatus)))
         panel("Space by folder", note: data.categories == nil ? nil : "From the last scan of the startup disk") {
             if let categories = data.categories, !categories.isEmpty {
@@ -648,7 +655,7 @@ struct MonitorDetailView: View {
             .frame(width: 98, height: 98).background(.white.opacity(0.07), in: Circle()).padding(6)
             .accessibilityHidden(true)) {
             fact("Connection", network?.kind.rawValue)
-            fact("Interface", network?.name)
+            if data.showsInterface { fact("Interface", network?.name) }
             fact("Local address", network?.address)
         }
         cards(rate("Download now", data.incoming, "Arriving on this Mac at this moment."),

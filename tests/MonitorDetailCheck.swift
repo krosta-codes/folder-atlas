@@ -196,6 +196,26 @@ import SwiftUI
         }
         precondition(Set(images.values).count == images.count, "two states look the same")
 
+        // Disk: ring and card add up to 100, rounded against the disk; the rating keeps the exact value.
+        for (free, shown) in [(36.4, 36), (36.9, 36), (9.96, 9), (0.4, 0), (0, 0), (100, 100)] {
+            let shares = MonitorDetailData.diskShares(free)!
+            precondition(shares.free == shown && shares.used + shares.free == 100, "disk shares \(free): \(shares)")
+        }
+        precondition(MonitorDetailData.diskShares(nil) == nil)
+        precondition(AtlasRating.rate(.diskFree, 9.96).level == .warning && AtlasRating.rate(.diskFree, 19.9).level == .fair)
+
+        // Network: no row that repeats the connection kind.
+        var wired = normal(.network)
+        precondition(!wired.showsInterface, "Wi-Fi shown twice")
+        wired.network = NetworkReading(kind: .wifi, name: "Sample Adapter", address: "192.0.2.24")
+        precondition(wired.showsInterface && MonitorDetailData(topic: .network).showsInterface)
+        // The row is what differs: with the same name the picture no longer depends on it.
+        var unnamed = normal(.network)
+        unnamed.network = NetworkReading(kind: .wifi, name: nil, address: "192.0.2.24")
+        let plain = try render(normal(.network), "network").png
+        let missing = try render(unnamed, "network-unnamed").png
+        precondition(missing != plain, "interface row not left out")
+
         // Height: the scrolling view stays inside the limit, a short one keeps its own height.
         var tall = normal(.disk)
         tall.categories = normal(.disk).categories
