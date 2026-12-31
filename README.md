@@ -22,6 +22,7 @@ I wanted to click through my disk without waiting. My own first version started 
 - Finds exact duplicates and similar photos. You pick what goes to the Trash, and at least one file of every group always stays.
 - Shows which apps have sensitive permissions and resets a single one after you confirm.
 - Flushes DNS, rebuilds the Spotlight or Mail index and thins local snapshots, each only when you ask.
+- Turns the displays black and can lock keys and clicks for up to two minutes while you clean. Cmd+Esc stops it.
 - Sits in the menu bar with free space, CPU, memory, battery and network.
 - Runs without an account, telemetry or AI. A model for the assistant is optional.
 
@@ -65,7 +66,7 @@ Open them from the sidebar or with Command-comma.
 | Show sizes as | Logical | Logical file size or allocated disk blocks |
 | Show resource monitor in menu bar | on | Keeps the app running in the menu bar |
 | Open at login | off | Starts with only the menu bar icon |
-| Automation | off | Scheduled scans and low storage warnings |
+| Automation | off | Scheduled scans, low storage warnings and a reminder to clean the screen |
 | `AI_PROVIDER` | `none` | Optional model for the assistant, see [.env.example](.env.example) |
 
 ## Account

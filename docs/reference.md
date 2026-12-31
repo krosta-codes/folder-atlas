@@ -48,6 +48,10 @@ Find Files accepts requests such as “videos over 500 MB older than 90 days” 
 
 Developer measures common tool stores. Review old Xcode caches, preview Homebrew cleanup, inspect Docker usage or confirm offline npm cache verification. Verification can remove unreferenced cache data. Docker volumes and derived data have no automatic removal. Cloud Storage ranks downloaded files per provider and opens Finder for provider controls. Protection supports opt-in daily definition updates with installed and configured FreshClam.
 
+## Screen Cleaning
+
+Screen Cleaning turns every display black for 30 seconds, one minute or two minutes. With Accessibility access it also blocks keys, clicks and scrolling. Without it, or while another app uses secure keyboard entry, only the displays go black and the page says so. Cmd+Esc stops it. It also ends when the time is up, the Mac sleeps, the screen locks, a display changes or Folder Atlas quits. The lock belongs to the running app, so it is gone if the app crashes or is force quit. Some trackpad gestures, the power button and Touch ID are not blocked. The menu bar entry opens the page and starts nothing. An optional weekly or monthly reminder is delivered by macOS.
+
 ## Navigation
 
 The sidebar includes Overview, Largest files, Cleanup and Duplicates. Your review results and ignored items stay available when switching tabs within the same scan. Choosing a different folder or rescanning starts a fresh review. The sidebar also offers direct access to Caches, Logs and Downloads. Tab animations switch off when Reduce Motion or Low Power Mode is active.
