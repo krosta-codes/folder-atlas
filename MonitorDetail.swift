@@ -380,7 +380,7 @@ struct MonitorDetailView: View {
                         .padding(.horizontal, 11).frame(height: 28)
                         .background(.white.opacity(0.09), in: Capsule()).contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(AtlasPress())
                 // While a quit question is open, Escape answers it instead.
                 .keyboardShortcut(data.quit.pending == nil ? .cancelAction : nil)
                 .studioElement("detail.back", "Back")
@@ -389,7 +389,7 @@ struct MonitorDetailView: View {
                     Image(systemName: "arrow.clockwise").font(.system(size: 12.5, weight: .semibold))
                         .frame(width: 28, height: 28).background(.white.opacity(0.09), in: Circle()).contentShape(Circle())
                 }
-                .buttonStyle(.plain).help("Refresh").accessibilityLabel("Refresh")
+                .buttonStyle(AtlasPress()).help("Refresh").accessibilityLabel("Refresh")
                 .studioElement("detail.refresh", "Refresh")
             }
         }.frame(height: 28)
@@ -458,14 +458,10 @@ struct MonitorDetailView: View {
     private func ring(_ fraction: Double?, _ label: String, caption: String, color: Color) -> some View {
         let percent = fraction.map { Int(($0 * 100).rounded()) }
         return ZStack {
-            Circle().stroke(.white.opacity(0.11), lineWidth: 11)
-            if let fraction {
-                Circle().trim(from: 0, to: min(1, max(0, fraction)))
-                    .stroke(color, style: StrokeStyle(lineWidth: 11, lineCap: .round)).rotationEffect(.degrees(-90))
-            }
+            AtlasRing(level: fraction ?? 0, color: fraction == nil ? .clear : color, line: 11)
             VStack(spacing: 0) {
                 if let percent {
-                    Text("\(percent)%").font(.system(size: 25, weight: .bold, design: .rounded)).monospacedDigit()
+                    Text("\(percent)%").font(.system(size: 25, weight: .bold, design: .rounded)).monospacedDigit().atlasRoll(percent)
                     Text(caption).font(.system(size: 11.5)).foregroundStyle(quiet)
                 } else {
                     Text(data.missing).font(.system(size: 11.5, weight: .semibold))
@@ -526,7 +522,7 @@ struct MonitorDetailView: View {
             Text(title).font(.system(size: 12.5, weight: .bold)).padding(.horizontal, 15).frame(height: 30)
                 .foregroundStyle(strong ? ink : .white)
                 .background(strong ? aqua : .white.opacity(0.13), in: Capsule()).contentShape(Capsule())
-        }.buttonStyle(.plain)
+        }.buttonStyle(AtlasPress())
     }
 
     // MARK: Disk
@@ -830,7 +826,7 @@ struct MonitorDetailView: View {
                         Text("Quit").font(.system(size: 12, weight: .semibold)).frame(width: 46, height: 24)
                             .background(.white.opacity(0.11), in: Capsule()).contentShape(Capsule())
                     }
-                    .buttonStyle(.plain).disabled(data.quit.busy).accessibilityLabel("Quit \(app.name)")
+                    .buttonStyle(AtlasPress()).disabled(data.quit.busy).accessibilityLabel("Quit \(app.name)")
                 } else {
                     Color.clear.accessibilityHidden(true)
                 }

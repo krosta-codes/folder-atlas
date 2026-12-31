@@ -29,6 +29,7 @@ I wanted to click through my disk without waiting. My own first version started 
 - Lists who sends you the most mail in Apple Mail, helps you unsubscribe and moves the mails of chosen senders to Trash.
 - Turns the displays black and can lock keys and clicks for up to two minutes while you clean. Cmd+Esc stops it.
 - Sits in the menu bar with free space, CPU, memory, battery and network. A click on a card shows details and the apps that use the most.
+- Moves smoothly and then rests: no animation runs while the window is idle, and one switch turns them off.
 - Tests your connection speed when you ask.
 - Shows chip, disk and battery temperatures and the battery of connected devices, where macOS provides them.
 - Runs without an account, telemetry or AI. A model for the assistant is optional.
@@ -78,7 +79,7 @@ Open them from the sidebar or with Command-comma.
 
 ## Account
 
-None needed. The app shows "On this Mac" and keeps its settings for your macOS user.
+None needed. Settings shows "On this Mac", and the app keeps its settings for your macOS user.
 
 ## Privacy
 

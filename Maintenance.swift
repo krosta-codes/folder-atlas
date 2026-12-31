@@ -623,8 +623,10 @@ struct MaintenanceSection: View {
                 Label {
                     Text(result.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 } icon: {
-                    Image(systemName: result.kind == .success ? "checkmark.circle.fill"
-                          : result.kind == .failure ? "exclamationmark.triangle.fill" : "info.circle")
+                    Group {
+                        if result.kind == .success { Image(systemName: "checkmark.circle.fill").atlasCelebrate() }
+                        else { Image(systemName: result.kind == .failure ? "exclamationmark.triangle.fill" : "info.circle") }
+                    }
                         .foregroundStyle(result.kind == .success ? Color.mint : result.kind == .failure ? .orange : .secondary)
                         .accessibilityLabel(result.kind == .success ? "Done" : result.kind == .failure ? "Problem" : "Note")
                 }

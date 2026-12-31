@@ -73,12 +73,13 @@ struct SmartPane: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 13) {
                     if model.stale { Text("Files have changed. Storage and duplicate totals reflect the last scan.").foregroundStyle(.orange) }
-                    Label("Scan complete", systemImage: "checkmark.circle.fill").font(.title.bold()).foregroundStyle(.mint)
+                    Label { Text("Scan complete") } icon: { Image(systemName: "checkmark.circle.fill").atlasCelebrate() }
+                        .font(.title.bold()).foregroundStyle(.mint)
                     Text("\(scan.storage.files.formatted()) files measured · \(scan.storage.unreadable) unreadable entries").foregroundStyle(.secondary)
                     if let suggestion = Records().recommend(model.cleanup.report) {
                         Button { model.tool = nil; model.pane = .cleanup } label: {
                             Label(suggestion, systemImage: "lightbulb.fill").foregroundStyle(.yellow)
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(AtlasPress())
                     }
                     row("Storage", "internaldrive", scan.storage.total.formatted(.byteCount(style: .file))) { model.tool = nil; model.pane = .overview }
                     row("Largest files", "chart.bar.fill", "\(scan.storage.largest.count) ranked") { model.tool = nil; model.pane = .largest }
@@ -91,12 +92,12 @@ struct SmartPane: View {
         } else {
             VStack(spacing: 17) {
                 AtlasArt(pane: .overview).studioElement("smart.art", "Scan artwork")
-                StudioText("smart.title", "Smart Scan").font(.largeTitle.bold())
+                StudioText("smart.title", "Smart Scan").font(.largeTitle.bold()).atlasArrive(after: 0.08)
                 Group {
                     if let error = model.error { Text(error) }
                     else { StudioText("smart.description", "Map your startup disk and review caches, logs and downloads in one pass.") }
-                }.frame(maxWidth: 410).multilineTextAlignment(.center)
-                controls
+                }.frame(maxWidth: 410).multilineTextAlignment(.center).atlasArrive(after: 0.14)
+                controls.atlasArrive(after: 0.20)
             }
         }
     }
@@ -119,7 +120,7 @@ struct SmartPane: View {
                 Text(detail).foregroundStyle(.secondary)
                 Image(systemName: "chevron.right")
             }.padding(17).background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-        }.buttonStyle(.plain).studioElement("smart.row." + title, title)
+        }.buttonStyle(AtlasPress()).atlasHover(1.012).atlasArrive().studioElement("smart.row." + title, title)
     }
 }
 

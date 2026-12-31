@@ -303,7 +303,7 @@ private struct LibraryContent: View {
             Divider()
             if let report = model.summary {
                 HStack {
-                    Text(report.total.formatted(.byteCount(style: .file))).font(.title.bold())
+                    Text(report.total.formatted(.byteCount(style: .file))).font(.title.bold()).atlasRoll(report.total)
                     Text("allocated locally").foregroundStyle(.secondary)
                     Spacer()
                     if report.skipped > 0 { Text("\(report.skipped) unavailable").foregroundStyle(.secondary) }
@@ -319,7 +319,7 @@ private struct LibraryContent: View {
                 Spacer()
                 VStack(spacing: 12) {
                     if model.task != nil { ProgressView() }
-                    else { Image(systemName: "folder.badge.questionmark").font(.largeTitle).foregroundStyle(style.3) }
+                    else { AtlasHero(symbol: style.1, tint: style.3) }
                     Text(model.issue ?? (model.task == nil ? "Scan default locations" : "Measuring local files…")).font(.headline)
                 }.frame(maxWidth: .infinity)
                 Spacer()

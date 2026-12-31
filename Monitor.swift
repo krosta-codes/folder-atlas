@@ -52,6 +52,7 @@ enum MonitorAction: String, Hashable, CaseIterable {
 /// Which detail panel is open. It holds the panel's model, so closing stops its work without waiting for a view.
 @MainActor final class MonitorNavigation: ObservableObject {
     @Published private(set) var detail: MonitorDetailModel?
+    @Published private(set) var shown = true
     private let make: @MainActor (MonitorTopic, FolderIndex?) -> MonitorDetailModel
 
     init(make: (@MainActor (MonitorTopic, FolderIndex?) -> MonitorDetailModel)? = nil) {
@@ -68,6 +69,8 @@ enum MonitorAction: String, Hashable, CaseIterable {
         return true
     }
 
+    func visible(_ now: Bool) { if shown != now { shown = now } }
+
     func close() {
         guard let open = detail else { return }
         open.leave()
@@ -79,8 +82,11 @@ enum MonitorAction: String, Hashable, CaseIterable {
 /// so onDisappear is not enough. The panel's own window says when it is gone.
 struct PanelClose: NSViewRepresentable {
     let closed: () -> Void
+    /// Told when the panel comes on screen or leaves it, so rings can fill again at the next opening.
+    var visible: (Bool) -> Void = { _ in }
     final class Anchor: NSView {
         var closed: () -> Void = {}
+        var visible: (Bool) -> Void = { _ in }
         private var observers = [NSObjectProtocol]()
 
         override func viewDidMoveToWindow() {
@@ -95,12 +101,15 @@ struct PanelClose: NSViewRepresentable {
             }
             // A menu bar panel closes when it loses the keyboard; being ordered out covers every other way.
             on(NSWindow.didResignKeyNotification) { $0.closed() }
-            on(NSWindow.didChangeOcclusionStateNotification) { if $0.window?.isVisible == false { $0.closed() } }
+            on(NSWindow.didChangeOcclusionStateNotification) {
+                if $0.window?.isVisible == false { $0.closed(); $0.visible(false) } else { $0.visible(true) }
+            }
+            on(NSWindow.didBecomeKeyNotification) { $0.visible(true) }
         }
         deinit { observers.forEach(NotificationCenter.default.removeObserver) }
     }
-    func makeNSView(context: Context) -> Anchor { let view = Anchor(); view.closed = closed; return view }
-    func updateNSView(_ view: Anchor, context: Context) { view.closed = closed }
+    func makeNSView(context: Context) -> Anchor { let view = Anchor(); view.closed = closed; view.visible = visible; return view }
+    func updateNSView(_ view: Anchor, context: Context) { view.closed = closed; view.visible = visible }
 }
 
 /// The content of the menu bar panel: the dashboard, or one detail panel in its place.
@@ -118,11 +127,15 @@ struct MonitorPanel: View {
                 MonitorDetail(model: model, live: live, maxHeight: maxHeight,
                               back: navigation.close, reviewStorage: reviewStorage)
                     .id(ObjectIdentifier(model))
+                    .transition(.opacity.combined(with: .offset(x: 26)))
             } else {
-                dashboard
+                dashboard.transition(.opacity.combined(with: .offset(x: -26)))
             }
         }
-        .background(PanelClose(closed: navigation.close))
+        // Only while open: closing swaps the content behind the scenes.
+        .animation(navigation.shown ? AtlasMotion.animation(AtlasMotion.glide) : nil, value: navigation.detail.map(ObjectIdentifier.init))
+        .environment(\.atlasShown, navigation.shown)
+        .background(PanelClose(closed: navigation.close, visible: navigation.visible))
     }
 }
 
@@ -153,10 +166,10 @@ private struct MonitorTile<Content: View>: View {
                 .shadow(color: tint.opacity(active ? 0.15 : 0), radius: 9, y: 3)
                 .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AtlasPress())
         .onHover { hover.active = $0 }
-        .scaleEffect(active && !still ? 1.014 : 1)
-        .animation(still ? nil : .easeOut(duration: 0.16), value: active)
+        .scaleEffect(active && !still ? 1.02 : 1)
+        .animation(still ? nil : AtlasMotion.press, value: active)
         .accessibilityHint(hint).help(hint)
     }
 }
@@ -208,7 +221,7 @@ struct MonitorDashboard: View {
         Button { route(key) } label: {
             Image(systemName: symbol).frame(width: 28, height: 28)
                 .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
-        }.buttonStyle(.plain).help(label).accessibilityLabel(label).studioElement("menu." + key.rawValue, label)
+        }.buttonStyle(AtlasPress()).help(label).accessibilityLabel(label).studioElement("menu." + key.rawValue, label)
     }
 
     private func card(_ key: MonitorAction, _ name: String, _ icon: String, _ color: Color,
@@ -223,7 +236,7 @@ struct MonitorDashboard: View {
                 }
                 HStack(spacing: 4) {
                     Text(value).font(.system(size: 18, weight: .semibold, design: .rounded)).monospacedDigit()
-                        .lineLimit(1).minimumScaleFactor(0.72)
+                        .lineLimit(1).minimumScaleFactor(0.72).atlasRoll(value)
                     if key == .cpu && data.history.count > 1 {
                         Spacer(minLength: 0)
                         MonitorGraph(points: data.history, tint: color)
@@ -243,11 +256,7 @@ struct MonitorDashboard: View {
     }
 
     private func gauge(_ level: Double, _ color: Color) -> some View {
-        ZStack {
-            Circle().stroke(.white.opacity(0.11), lineWidth: 3)
-            Circle().trim(from: 0, to: level).stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-        }.accessibilityHidden(true)
+        AtlasRing(level: level, color: color)
     }
 
     private var storage: some View {
@@ -306,7 +315,7 @@ struct MonitorDashboard: View {
                     Text("Clean screen").font(.system(size: 12, weight: .semibold)).fixedSize()
                         .padding(.horizontal, 10).frame(height: 28)
                         .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9))
-                }.buttonStyle(.plain).help("Open Screen Cleaning").studioElement("menu.cleanScreen", "Clean screen")
+                }.buttonStyle(AtlasPress()).help("Open Screen Cleaning").studioElement("menu.cleanScreen", "Clean screen")
                 iconButton("bell.badge", "Storage alerts", .alerts)
                 iconButton("gearshape", "Settings", .settings)
             }.padding(.horizontal, 4).padding(.bottom, 3)
@@ -326,7 +335,7 @@ struct MonitorDashboard: View {
             HStack {
                 iconButton("arrow.triangle.2.circlepath", "Check for Updates", .updates)
                 Spacer()
-                Button { route(.main) } label: { StudioText("menu.open", "Open Folder Atlas") }.font(.headline).buttonStyle(.plain)
+                Button { route(.main) } label: { StudioText("menu.open", "Open Folder Atlas") }.font(.headline).buttonStyle(AtlasPress())
                 Spacer()
                 iconButton("power", "Quit Folder Atlas", .quit)
             }.padding(.horizontal, 3).padding(.top, 1)

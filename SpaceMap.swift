@@ -94,7 +94,7 @@ struct SpaceMapPane: View {
                     ForEach(Array(model.mapTrail.enumerated()), id: \.element) { index, url in
                         if index > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary) }
                         Button(name(url)) { back(to: index, atlas) }
-                            .buttonStyle(.plain).lineLimit(1)
+                            .buttonStyle(AtlasPress()).lineLimit(1)
                             .fontWeight(index == model.mapTrail.count - 1 ? .semibold : .regular)
                             .foregroundStyle(index == model.mapTrail.count - 1 ? .primary : .secondary)
                     }

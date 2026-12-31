@@ -77,7 +77,7 @@ struct AtlasBubbles: View {
                 }
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AtlasPress())
         .frame(width: disk.radius*2, height: disk.radius*2)
         .help(label + " · " + bytes)
         .accessibilityLabel(label + ", " + bytes)
@@ -509,7 +509,7 @@ struct PhotoGroupView: View {
                 Color.clear.aspectRatio(4 / 3, contentMode: .fit).overlay { PhotoImage(photo: photo) }
                     .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
                     .clipShape(RoundedRectangle(cornerRadius: 8)).contentShape(Rectangle())
-            }.buttonStyle(.plain).help("Show larger · " + photo.url.path)
+            }.buttonStyle(AtlasPress()).help("Show larger · " + photo.url.path)
                 .accessibilityLabel("Show larger: " + position + ", " + name)
             Text(name).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
             VStack(alignment: .leading, spacing: 2) {
@@ -762,8 +762,7 @@ struct SimilarPane: View {
     private var empty: some View {
         let scanned = review.report != nil
         return VStack(spacing: 12) {
-            Image(systemName: "photo.on.rectangle.angled").font(.system(size: 52)).foregroundStyle(photoAccent)
-                .accessibilityHidden(true)
+            AtlasHero(symbol: "photo.on.rectangle.angled", tint: photoAccent)
             Text(!scanned ? "Compare light and shape" : review.receipt.isEmpty ? "No close matches found" : "No similar groups left")
                 .font(.title2.bold())
             Text("JPEG, PNG, HEIC, TIFF and WebP up to 48 MiB and 80 megapixels. Photos libraries are left alone.")

@@ -1,4 +1,4 @@
-// sources: Scan.swift Rules.swift SafeTrash.swift Duplicates.swift KeepOne.swift Review.swift Records.swift Visual.swift
+// sources: Scan.swift Rules.swift SafeTrash.swift Duplicates.swift KeepOne.swift Review.swift Records.swift Visual.swift AtlasPanel.swift
 import AppKit
 import Darwin
 import ImageIO

@@ -37,6 +37,7 @@ struct ScanView: View {
                 Label("\(progress.files.formatted()) files", systemImage: "doc.on.doc")
                 Label(progress.bytes.formatted(.byteCount(style: .file)), systemImage: "internaldrive")
             }.font(.body.monospacedDigit().weight(.medium)).foregroundStyle(pane.light)
+                .contentTransition(still ? .identity : .numericText())
             Button("Stop", action: stop).controlSize(.large).keyboardShortcut(.cancelAction).padding(.top, 6).studioElement("scan.stop", "Stop button")
         }.padding(.horizontal, 22)
     }

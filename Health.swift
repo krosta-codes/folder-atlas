@@ -181,13 +181,14 @@ private struct ResourceTiles: View {
             } else {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.caption).foregroundStyle(.secondary)
-                    Text(value).font(.headline).monospacedDigit()
+                    Text(value).font(.headline).monospacedDigit().atlasRoll(value)
                 }
                 Spacer(minLength: 0)
             }
         }
         .padding(12)
         .background(color.opacity(0.10), in: RoundedRectangle(cornerRadius: 13)).studioElement("performance.tile.\(title)", "\(title)")
+        .atlasHover(1.02).atlasArrive()
     }
 }
 

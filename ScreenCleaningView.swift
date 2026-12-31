@@ -244,6 +244,7 @@ struct ScreenCleaningPane: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                AtlasWiper()
                 Label("Screen Cleaning", systemImage: "sparkles.tv").font(.title.bold()).foregroundStyle(.mint)
                 Text("Turns every display black, so you can see dust and smears while you wipe. With Accessibility access it also blocks keys and clicks, so the keyboard and trackpad can be cleaned too.")
                     .font(.system(size: 16)).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
@@ -310,7 +311,7 @@ struct ScreenCleaningPane: View {
                     .font(.system(size: 15, weight: .semibold)).foregroundStyle(Color(red: 0.03, green: 0.07, blue: 0.14))
                     .padding(.horizontal, 24).frame(height: 42)
                     .background(.mint, in: Capsule()).contentShape(Capsule())
-            }.buttonStyle(.plain).disabled(session.state.isRunning)
+            }.buttonStyle(AtlasPress()).disabled(session.state.isRunning)
             Text("Some trackpad gestures, the power button and Touch ID are not blocked.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }

@@ -1,4 +1,4 @@
-// sources: Scan.swift Rules.swift SafeTrash.swift Duplicates.swift KeepOne.swift Review.swift Records.swift ReviewPane.swift
+// sources: Scan.swift Rules.swift SafeTrash.swift Duplicates.swift KeepOne.swift Review.swift Records.swift ReviewPane.swift AtlasPanel.swift
 import AppKit
 import SwiftUI
 
@@ -20,13 +20,6 @@ struct AtlasIntro: View {
     let label: String
     let action: () -> Void
     var body: some View { Text(label) }
-}
-extension View {
-    func atlasPanel() -> some View {
-        background(Color(red: 0.055, green: 0.076, blue: 0.14).opacity(0.78))
-            .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(.white.opacity(0.12)))
-    }
 }
 
 /// The injected move: renames into a folder of this test, never the real Trash.

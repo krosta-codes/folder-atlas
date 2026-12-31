@@ -1,15 +1,6 @@
-// sources: Maintenance.swift SystemCommand.swift
+// sources: Maintenance.swift SystemCommand.swift AtlasPanel.swift
 import AppKit
 import SwiftUI
-
-extension View {
-    // Stand-in for the app's panel style, which cannot be compiled next to a second entry point.
-    func atlasPanel() -> some View {
-        background(Color(red: 0.055, green: 0.076, blue: 0.14).opacity(0.78))
-            .clipShape(RoundedRectangle(cornerRadius: 21, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 21, style: .continuous).strokeBorder(.white.opacity(0.12)))
-    }
-}
 
 func expect(_ condition: Bool, _ what: String, line: UInt = #line) {
     if !condition {

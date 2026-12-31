@@ -305,7 +305,7 @@ struct Explorer: View {
     }
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     var body: some View {
-        let motion: Animation? = reduced || reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : .easeInOut(duration: 0.32)
+        let motion: Animation? = reduced || reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : AtlasMotion.glide
         HStack(spacing: 0) {
             AtlasRail(model: model, preferences: preferences).studioElement("rail", "Sidebar").disabled(model.smartJob != nil || model.job != nil)
             VStack(spacing: 0) {
@@ -315,6 +315,9 @@ struct Explorer: View {
                             Image(systemName: "chevron.left").frame(width: 20)
                         }.disabled(model.trail.count < 2).keyboardShortcut("[").help("Back").accessibilityLabel("Back")
                     }
+                    Image(systemName: model.tool?.icon ?? model.pane.symbol).font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(model.tool == nil ? model.pane.light : .mint).frame(width: 22)
+                        .contentTransition(.symbolEffect(.replace)).accessibilityHidden(true)
                     StudioText("title." + (model.tool?.rawValue ?? model.pane.rawValue), model.tool?.rawValue ?? model.pane.rawValue).font(.system(size: 18, weight: .semibold, design: .rounded))
                     Spacer()
                     if model.tool == nil && !model.trail.isEmpty {
@@ -349,7 +352,7 @@ struct Explorer: View {
                         }
                     }.id(model.tool?.rawValue ?? model.pane.rawValue)
                         .studioElement("screen." + (model.tool?.rawValue ?? model.pane.rawValue), "Content area")
-                        .transition(motion == nil ? .identity : .opacity.combined(with: .offset(y: 9)))
+                        .transition(motion == nil ? .identity : .opacity.combined(with: .scale(scale: 0.985)))
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -396,7 +399,7 @@ struct Explorer: View {
                 Spacer()
                 VStack(alignment: .trailing) {
                     if model.stale { Text("Rescan for updated sizes").font(.callout) }
-                    else { Text(size(total)).font(.title.monospacedDigit().bold()) }
+                    else { Text(size(total)).font(.title.monospacedDigit().bold()).atlasRoll(total) }
                     if !model.stale { Text("\(report.files) \(report.files == 1 ? "file" : "files") · \(disk ? "Allocated" : "Logical")").foregroundStyle(.secondary) }
                 }
             }
@@ -465,7 +468,7 @@ struct Explorer: View {
                         }.fixedSize()
                         Image(systemName: row.folder ? "chevron.right" : "arrow.up.right").foregroundStyle(.secondary)
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain).help(row.folder ? "Explore folder" : "Reveal in Finder")
+                }.buttonStyle(AtlasPress()).help(row.folder ? "Explore folder" : "Reveal in Finder")
                 if row.folder {
                     Button { reveal(row) } label: { Image(systemName: "magnifyingglass") }
                         .buttonStyle(.borderless).help("Reveal in Finder")

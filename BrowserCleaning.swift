@@ -438,7 +438,7 @@ struct BrowserCleaningSection: View {
                 } label: {
                     Label("\(site.hosts.count.formatted()) hosts", systemImage: open ? "chevron.down" : "chevron.right")
                 }
-                .buttonStyle(.plain).font(.callout).foregroundStyle(.secondary)
+                .buttonStyle(AtlasPress()).font(.callout).foregroundStyle(.secondary)
                 .accessibilityLabel("\(open ? "Hide" : "Show") the \(site.hosts.count) hosts of \(site.name)")
                 if open {
                     Text(site.hosts.joined(separator: "\n")).font(.callout).foregroundStyle(.secondary)
@@ -519,7 +519,10 @@ struct BrowserCleaningSection: View {
                 let look = BrowserCleaningModel.look(result)
                 panel {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Image(systemName: look.symbol).accessibilityHidden(true)
+                        Group {
+                            if result.succeeded && !look.problem { Image(systemName: look.symbol).atlasCelebrate() }
+                            else { Image(systemName: look.symbol) }
+                        }.accessibilityHidden(true)
                             .foregroundStyle(look.problem ? Color.orange : result.succeeded ? .mint : .secondary)
                         Text("\(look.word): \(result.kind.title), \(result.browser.name), \(result.profileName)")
                             .font(.headline).accessibilityAddTraits(.isHeader)

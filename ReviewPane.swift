@@ -255,7 +255,7 @@ struct ReviewPane: View {
         if let message = state.message { Text(message).foregroundStyle(.orange).padding(8) }
         if let receipt = state.receipt {
             HStack {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.mint).symbolEffect(.bounce, value: receipt)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.mint).atlasCelebrate().id(receipt)
                 Text("Moved to Trash · " + receipt.path).lineLimit(1).truncationMode(.middle).help(receipt.path)
                 Button("Show in Trash") { NSWorkspace.shared.activateFileViewerSelecting([receipt]) }
             }.padding(8)

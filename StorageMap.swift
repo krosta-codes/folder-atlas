@@ -37,6 +37,7 @@ struct StorageMap: View {
     private let parts: [MapPart]
     private let open: (Entry) -> Void
     @StateObject private var hover = MapHover()
+    @StateObject private var grown = AtlasFlag()
 
     init(rows: [Entry], allocated: Bool, open: @escaping (Entry) -> Void) {
         self.open = open
@@ -70,7 +71,7 @@ struct StorageMap: View {
                     Group {
                         if let row = part.row {
                             Button { open(row) } label: { tile(part, width: width) }
-                                .buttonStyle(.plain)
+                                .buttonStyle(AtlasPress())
                                 .accessibilityLabel(part.summary)
                                 .accessibilityHint(row.folder ? "Explore folder" : "Reveal in Finder")
                         } else {
@@ -87,7 +88,11 @@ struct StorageMap: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .mask(alignment: .leading) {
+                Rectangle().scaleEffect(x: grown.on || !AtlasMotion.allowed ? 1 : 0.02, anchor: .leading)
+            }
         }
+        .onAppear { withAnimation(AtlasMotion.animation(AtlasMotion.fill.delay(0.15))) { grown.on = true } }
         .frame(height: 60)
         .onDisappear { hover.index = nil }
     }
@@ -114,7 +119,7 @@ struct StorageMap: View {
                 }
             }
             .frame(width: width)
-            .brightness(hover.index == part.id ? 0.08 : 0)
+            .brightness(hover.index == part.id ? 0.08 : 0).atlasGlide(hover.index)
             .contentShape(Rectangle())
     }
 }

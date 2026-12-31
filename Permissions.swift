@@ -533,7 +533,11 @@ struct PermissionsSection: View {
 
     @ViewBuilder private func problems(_ snapshot: PermissionSnapshot) -> some View {
         let broken = [TCCScope.system, .user].compactMap { scope in snapshot[scope].problem.map { (scope, $0) } }
-        if !broken.isEmpty {
+        if snapshot.system.problem == nil, snapshot.user.problem == .missing {
+            // Newer macOS versions keep this list where no app can read it, so there is nothing to repair.
+            Label("macOS keeps the list for your account private, for example camera and microphone. You find it in System Settings under Privacy & Security.",
+                  systemImage: "info.circle").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        } else if !broken.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Label(snapshot.readableCount == 0 ? "Not readable" : "Incomplete: one list is not readable",
                       systemImage: "exclamationmark.triangle").font(.headline).foregroundStyle(.orange)

@@ -70,7 +70,7 @@ Screen Cleaning turns every display black for 30 seconds, one minute or two minu
 
 ## Navigation
 
-The sidebar includes Overview, Largest files, Cleanup and Duplicates. Your review results and ignored items stay available when switching tabs within the same scan. Choosing a different folder or rescanning starts a fresh review. The sidebar also offers direct access to Caches, Logs and Downloads. Tab animations switch off when Reduce Motion or Low Power Mode is active.
+The sidebar includes Overview, Largest files, Cleanup and Duplicates. Your review results and ignored items stay available when switching tabs within the same scan. Choosing a different folder or rescanning starts a fresh review. The sidebar also offers direct access to Caches, Logs and Downloads. Pages build up from top to bottom, numbers roll, rings fill and finished jobs throw a few sparks. Every animation ends by itself, only a running scan keeps its circle turning. Reduce Motion, the animation switch in Settings and Low Power Mode turn movement off.
 
 ## Review tools
 
@@ -84,7 +84,7 @@ Open Settings from the sidebar or press Command-comma. General saves the storage
 
 ## Account
 
-On this Mac uses the current macOS user. No network account is required. Preferences are stored per user. Scan results are kept in memory. An optional build with ATLAS_KROSTA_PUBLIC_CLIENT_ID requires a registered native public client, local.folderatlas:/oauth/callback and the folder-atlas or folder-atlas-admin group. Sign-in uses the system browser and PKCE. The identity session lasts at most one hour in memory. No account sync.
+On this Mac, a page in Settings, uses the current macOS user. No network account is required. Preferences are stored per user. Scan results are kept in memory. An optional build with ATLAS_KROSTA_PUBLIC_CLIENT_ID requires a registered native public client, local.folderatlas:/oauth/callback and the folder-atlas or folder-atlas-admin group. Sign-in uses the system browser and PKCE. The identity session lasts at most one hour in memory. No account sync.
 
 ## Updates
 

@@ -55,7 +55,7 @@ struct SearchPane: View {
                         Spacer()
                         Text(item.bytes.formatted(.byteCount(style: .file)))
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }.buttonStyle(AtlasPress())
             }.scrollContentBackground(.hidden)
         }.padding(20).atlasPanel().onAppear {
             if !draft.isEmpty { session.text = draft; draft = "" }

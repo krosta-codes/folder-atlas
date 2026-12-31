@@ -76,8 +76,12 @@ struct AtlasBackdrop: View {
     }
 }
 
+/// The folder lands, fans its papers, breathes a few times and rests. The pointer fans the papers again.
 struct AtlasArt: View {
     let pane: Pane
+    @StateObject private var landed = AtlasFlag()
+    @StateObject private var floating = AtlasFlag()
+    @StateObject private var hover = AtlasFlag()
     private var folder: some View {
         ZStack {
             RoundedRectangle(cornerRadius: 14).fill(pane.light.gradient)
@@ -88,7 +92,9 @@ struct AtlasArt: View {
                 RoundedRectangle(cornerRadius: 12).fill(.linearGradient(colors: [.white, pane.light],
                     startPoint: .top, endPoint: .bottom)).frame(width: 138, height: 90)
                     .shadow(color: pane.deep.opacity(0.45), radius: 5, y: 2)
-                    .rotationEffect(.degrees(i == 0 ? -9 : 6)).offset(y: i == 0 ? -12 : -7)
+                    .rotationEffect(.degrees(i == 0 ? (fanned ? -16 : -9) : (fanned ? 12 : 6)) * (here ? 1 : 0))
+                    .offset(y: here ? (i == 0 ? -12 : -7) + (fanned ? -11 : 0) : 14)
+                    .animation(AtlasMotion.animation(AtlasMotion.pop.delay(hover.on || floating.on ? 0 : 0.16 + Double(i) * 0.07)), value: here)
             }
             RoundedRectangle(cornerRadius: 19, style: .continuous)
                 .fill(LinearGradient(colors: [pane.light, pane.glow, pane.deep], startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -96,9 +102,19 @@ struct AtlasArt: View {
                 .frame(width: 182, height: 99)
                 .shadow(color: pane.deep.opacity(0.45), radius: 8, y: -2)
                 .overlay(Image(systemName: pane.symbol).font(.system(size: 41, weight: .semibold)).foregroundStyle(.white)
+                    .symbolEffect(.bounce, value: hover.count)
                     .shadow(color: pane.deep.opacity(0.65), radius: 6, y: 3))
                 .offset(y: 13)
-        }.rotationEffect(.degrees(-7))
+        }.rotationEffect(.degrees(here ? -7 : -15)).scaleEffect(here ? 1 : 0.8)
+            .animation(AtlasMotion.animation(AtlasMotion.press), value: hover.on)
+    }
+    private var here: Bool { landed.on || !AtlasMotion.allowed }
+    private var fanned: Bool { hover.on && AtlasMotion.allowed }
+    private func spark(_ symbol: String, _ size: CGFloat, _ x: CGFloat, _ y: CGFloat, _ delay: Double) -> some View {
+        Image(systemName: symbol).font(.system(size: size))
+            .scaleEffect(here ? 1 : 0.4).opacity(here ? 1 : 0)
+            .animation(AtlasMotion.animation(AtlasMotion.pop.delay(delay)), value: here)
+            .offset(x: x, y: y)
     }
     var body: some View {
         ZStack {
@@ -107,12 +123,22 @@ struct AtlasArt: View {
                 Ellipse().stroke(pane.light.opacity(0.28), lineWidth: 1)
                     .frame(width: CGFloat(286 + i * 44), height: CGFloat(118 + i * 26)).rotationEffect(.degrees(-20))
             }
-            folder.shadow(color: .black.opacity(0.25), radius: 18, y: 17)
-            Image(systemName: "sparkle").font(.system(size: 26)).offset(x: 115, y: -67)
-            Image(systemName: "sparkle").font(.system(size: 15)).offset(x: -116, y: 39)
-            Circle().fill(pane.light).frame(width: 7, height: 7).offset(x: -119, y: -38)
-            Circle().fill(pane.light).frame(width: 5, height: 5).offset(x: 106, y: 43)
-        }.frame(width: 340, height: 202).accessibilityHidden(true)
+            folder.shadow(color: .black.opacity(0.25), radius: 18, y: 17).offset(y: floating.on ? -6 : 0)
+            spark("sparkle", 26, 115, -67, 0.30)
+            spark("sparkle", 15, -116, 39, 0.40)
+            spark("circle.fill", 7, -119, -38, 0.36).foregroundStyle(pane.light)
+            spark("circle.fill", 5, 106, 43, 0.46).foregroundStyle(pane.light)
+        }.frame(width: 340, height: 202).contentShape(Rectangle())
+            .onHover { inside in
+                hover.on = inside
+                if inside, AtlasMotion.allowed { hover.count += 1 }
+            }
+            .onAppear {
+                guard AtlasMotion.allowed else { return }
+                withAnimation(AtlasMotion.pop) { landed.on = true }
+                withAnimation(.easeInOut(duration: 1.6).repeatCount(5, autoreverses: true).delay(0.6)) { floating.on = true }
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -127,7 +153,9 @@ struct AtlasAction: ButtonStyle {
             .background(pane.light.gradient, in: Capsule())
             .overlay(Capsule().stroke(.white.opacity(0.44)))
             .shadow(color: pane.glow.opacity(0.45), radius: 14, y: 5)
-            .scaleEffect(configuration.isPressed && !reduce && !reduced ? 0.97 : 1)
+            .scaleEffect(configuration.isPressed && !reduce && !reduced ? 0.95 : 1)
+            .animation(AtlasMotion.animation(AtlasMotion.press), value: configuration.isPressed)
+            .atlasHover(1.035)
             .brightness(configuration.isPressed ? -0.07 : 0)
     }
 }
@@ -140,17 +168,17 @@ struct AtlasIntro: View {
     var body: some View {
         VStack(spacing: 0) {
             AtlasArt(pane: pane)
-            StudioText("intro." + pane.rawValue, pane.headline).font(.system(size: 32, weight: .bold, design: .rounded)).padding(.top, 12)
+            StudioText("intro." + pane.rawValue, pane.headline).font(.system(size: 32, weight: .bold, design: .rounded)).padding(.top, 12).atlasArrive(after: 0.08)
             Text(message ?? pane.intro).font(.system(size: 15)).lineSpacing(4).foregroundStyle(.white.opacity(0.8))
-                .multilineTextAlignment(.center).frame(maxWidth: 392).fixedSize(horizontal: false, vertical: true).padding(.top, 11)
+                .multilineTextAlignment(.center).frame(maxWidth: 392).fixedSize(horizontal: false, vertical: true).padding(.top, 11).atlasArrive(after: 0.14)
             Button(action: action) {
                 HStack(spacing: 9) { Text(label); Image(systemName: "arrow.right").font(.callout.bold()) }
-            }.buttonStyle(AtlasAction(pane: pane)).studioElement("intro.action." + pane.rawValue, "Start " + pane.rawValue).padding(.top, 25)
+            }.buttonStyle(AtlasAction(pane: pane)).studioElement("intro.action." + pane.rawValue, "Start " + pane.rawValue).padding(.top, 25).atlasArrive(after: 0.20)
         }.padding(.horizontal, 24)
     }
 }
 
-private final class RailHover: ObservableObject { @Published var pane: Pane? }
+private final class RailHover: ObservableObject { @Published var row: String? }
 
 struct AtlasRail: View {
     @ObservedObject var model: Model
@@ -177,25 +205,16 @@ struct AtlasRail: View {
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: pane.symbol).font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(pane.light).frame(width: 21)
+                            .foregroundStyle(pane.light).atlasHop(active).frame(width: 21)
                         StudioText("sidebar.label." + pane.rawValue, pane.rawValue).font(.system(size: 14, weight: active ? .semibold : .regular))
                         Spacer()
                     }.padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
                         .background {
-                            if active {
-                                RoundedRectangle(cornerRadius: 13, style: .continuous).fill(pane.glow.opacity(0.27))
-                                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(pane.light.opacity(0.28)))
-                                    .matchedGeometryEffect(id: "tab", in: highlight)
-                            } else if hover.pane == pane {
-                                RoundedRectangle(cornerRadius: 13).fill(.white.opacity(0.08))
-                            }
+                            rowBack(active, pane.rawValue, fill: pane.glow.opacity(0.27), edge: pane.light.opacity(0.28))
                         }
-                }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+                }.buttonStyle(AtlasPress()).accessibilityAddTraits(active ? .isSelected : [])
                     .studioElement("sidebar.tab." + pane.rawValue, pane.rawValue + " tab")
-                    .onHover { inside in
-                        if inside { hover.pane = pane }
-                        else if hover.pane == pane { hover.pane = nil }
-                    }
+                    .onHover { over(pane.rawValue, $0) }
             }
             toolRow(.bubbles)
             toolRow(.similar)
@@ -223,13 +242,7 @@ struct AtlasRail: View {
                     Spacer()
                     if preferences.notice != nil { Circle().fill(.teal).frame(width: 7, height: 7) }
                 }.padding(.horizontal, 12).frame(height: 32).contentShape(Rectangle()).studioElement("sidebar.settings", "Settings")
-            }.buttonStyle(.plain)
-            Button {
-                preferences.page = .account
-                openSettings()
-            } label: {
-                Label("On this Mac", systemImage: "person.crop.circle").font(.callout)
-            }.buttonStyle(.plain).foregroundStyle(.secondary).padding(.leading, 14)
+            }.buttonStyle(AtlasPress())
         }.padding(.horizontal, 14).padding(.top, 26).padding(.bottom, 24)
             .frame(width: 211).background(.black.opacity(0.32))
             .overlay(alignment: .trailing) { Divider() }
@@ -240,12 +253,25 @@ struct AtlasRail: View {
             model.tool = item
         } label: {
             HStack(spacing: 12) {
-                Image(systemName: item.icon).foregroundStyle(Color.mint).frame(width: 21)
+                Image(systemName: item.icon).foregroundStyle(Color.mint).atlasHop(active).frame(width: 21)
                 StudioText("sidebar.label." + item.rawValue, item.rawValue).font(.system(size: 14, weight: active ? .semibold : .regular))
                 Spacer()
             }.padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
-             .background(RoundedRectangle(cornerRadius: 12).fill(active ? Color.teal.opacity(0.34) : .clear))
-        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : []).studioElement("sidebar.tab." + item.rawValue, item.rawValue + " tab")
+             .background { rowBack(active, item.rawValue, fill: .teal.opacity(0.30), edge: .mint.opacity(0.28)) }
+        }.buttonStyle(AtlasPress()).onHover { over(item.rawValue, $0) }.accessibilityAddTraits(active ? .isSelected : []).studioElement("sidebar.tab." + item.rawValue, item.rawValue + " tab")
+    }
+    /// One highlight for the whole sidebar, so it travels from row to row.
+    @ViewBuilder private func rowBack(_ active: Bool, _ row: String, fill: Color, edge: Color) -> some View {
+        if active {
+            RoundedRectangle(cornerRadius: 13, style: .continuous).fill(fill)
+                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(edge))
+                .matchedGeometryEffect(id: "tab", in: highlight)
+        } else if hover.row == row {
+            RoundedRectangle(cornerRadius: 13).fill(.white.opacity(0.08))
+        }
+    }
+    private func over(_ row: String, _ inside: Bool) {
+        if inside { hover.row = row } else if hover.row == row { hover.row = nil }
     }
     private func heading(_ title: String) -> some View {
         StudioText("sidebar.section." + title, title.uppercased()).font(.system(size: 10, weight: .bold)).tracking(1.3)
@@ -258,6 +284,7 @@ struct AtlasRail: View {
                 Text(label)
                 Spacer()
             }.padding(.horizontal, 12).frame(height: 33).contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(.white.opacity(0.78)).help("Review " + path).studioElement("shortcut." + label, label)
+ .background { rowBack(false, path, fill: .clear, edge: .clear) }
+        }.buttonStyle(AtlasPress()).onHover { over(path, $0) }.foregroundStyle(.white.opacity(0.78)).help("Review " + path).studioElement("shortcut." + label, label)
     }
 }

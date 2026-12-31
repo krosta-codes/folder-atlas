@@ -807,6 +807,7 @@ struct BrowserCarePane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .atlasGlide([model.connected, model.question != nil, model.activity != nil, model.entries != nil, model.outcome != nil])
         .background(BrowserCareWindowWatch { model.setWindowShown($0) }.accessibilityHidden(true))
         .onAppear { model.appear() }
         .onDisappear { model.disappear() }
@@ -818,7 +819,7 @@ struct BrowserCarePane: View {
                 .frame(maxWidth: 760, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(24)
-        }
+        }.transition(.opacity)
     }
 
     private var title: some View {
@@ -995,7 +996,9 @@ struct BrowserCarePane: View {
             HStack(spacing: 12) { title.fixedSize(); Spacer(); disconnect }
             VStack(alignment: .leading, spacing: 8) { title; disconnect }
         }
-        Label { Text("Connected to Chrome") } icon: { Image(systemName: "checkmark.circle.fill").foregroundStyle(.teal) }
+        Label { Text("Connected to Chrome") } icon: {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.teal).atlasCelebrate(.teal)
+        }
         if model.setupQuestion != nil { panel { setupConfirmation(.disconnect) } }
         noteLine
         if let outcome = model.outcome { result(outcome) }
@@ -1084,7 +1087,7 @@ struct BrowserCarePane: View {
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(chosen ? Color.teal : .clear))
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AtlasPress())
             .accessibilityLabel("Show \(names[filter]!), \(BrowserCareWords.some(model.filterCounts[filter] ?? 0, "tab"))")
             .accessibilityAddTraits(chosen ? .isSelected : [])
         }
@@ -1227,7 +1230,10 @@ struct BrowserCarePane: View {
     private func result(_ outcome: BrowserCareOutcomeSummary) -> some View {
         panel {
             HStack(alignment: .firstTextBaseline) {
-                Label(outcome.title, systemImage: outcome.allDone ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                Label { Text(outcome.title) } icon: {
+                    if outcome.allDone { Image(systemName: "checkmark.circle.fill").atlasCelebrate(.teal) }
+                    else { Image(systemName: "exclamationmark.circle.fill") }
+                }
                     .font(.title3.bold()).foregroundStyle(outcome.allDone ? Color.teal : .orange)
                     .accessibilityAddTraits(.isHeader)
                 Spacer()

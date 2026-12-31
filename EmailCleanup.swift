@@ -550,7 +550,9 @@ struct EmailCleanupPane: View {
                 page { title; start }
             }
         }
+        .transition(.opacity)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .atlasGlide([model.activity == .moving, model.activity == .reading, model.pendingMove != nil, model.scan != nil, model.moveOutcome != nil])
     }
 
     private func page(@ViewBuilder _ content: () -> some View) -> some View {
@@ -593,6 +595,7 @@ struct EmailCleanupPane: View {
     // MARK: Before and while reading
 
     @ViewBuilder private var start: some View {
+        AtlasHero(symbol: "envelope.open.fill").frame(maxWidth: .infinity)
         panel {
             heading("See who fills your mailbox")
             text("The list shows each sender with the number and size of their mails. From there you can unsubscribe or move mails to Trash.")
@@ -841,7 +844,10 @@ struct EmailCleanupPane: View {
 
     private func moved(_ outcome: EmailMoveOutcome) -> some View {
         panel {
-            Label(outcome.title, systemImage: outcome.title == "Done" ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+            Label { Text(outcome.title) } icon: {
+                if outcome.title == "Done" { Image(systemName: "checkmark.circle.fill").atlasCelebrate() }
+                else { Image(systemName: "exclamationmark.circle.fill") }
+            }
                 .font(.title3.bold()).accessibilityAddTraits(.isHeader)
                 .foregroundStyle(outcome.title == "Done" ? Color.mint : .orange)
             ForEach(outcome.lines, id: \.self) { text($0).textSelection(.enabled) }
