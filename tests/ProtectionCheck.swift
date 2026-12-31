@@ -1,4 +1,4 @@
-// sources: Protection.swift
+// sources: Protection.swift Permissions.swift SystemCommand.swift
 import Foundation
 
 @main struct ProtectionCheck {

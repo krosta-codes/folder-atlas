@@ -177,7 +177,7 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
         didSet { UserDefaults.standard.set(allocated, forKey: "allocated") }
     }
     var moving: Bool { cleanup.moving != nil || duplicates.moving != nil }
-    var busy: Bool { moving || duplicates.planning || PhotoReview.moves > 0 || smartJob != nil || job != nil || cleanup.job != nil || duplicates.job != nil }
+    var busy: Bool { moving || MaintenanceModel.shared.running != nil || duplicates.planning || PhotoReview.moves > 0 || smartJob != nil || job != nil || cleanup.job != nil || duplicates.job != nil }
     @Published var query = ""
     @Published var untouchedOnly = false
     func cleanupMoved(_ urls: [URL]) {

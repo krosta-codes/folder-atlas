@@ -176,12 +176,13 @@ enum LocalProtection {
 struct ProtectionPane: View {
     @StateObject private var model = ProtectionModel()
     @ObservedObject private var updates = DefinitionUpdates.shared
+    @StateObject private var permissions = PermissionsModel()
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Label("Protection", systemImage: "shield.lefthalf.filled").font(.largeTitle.bold()).studioElement("protection.title", "Protection heading")
-                Text("Choose what to check. Folder Atlas never quarantines or removes files during these checks.")
+                Text("Choose what to check. Folder Atlas never quarantines or removes files during these checks. App permissions are listed below them.")
                     .foregroundStyle(.secondary)
                 card("App signature", symbol: "checkmark.seal", color: .mint,
                      explanation: "Check a Mac app’s signature, sealed resources and nested code using macOS. A valid signature does not rule out malware.") {
@@ -231,6 +232,8 @@ struct ProtectionPane: View {
                         Text(result.detail).textSelection(.enabled)
                     }
                 }
+                Divider()
+                PermissionsSection(model: permissions)
             }.frame(maxWidth: .infinity, alignment: .leading).padding(24)
         }.onDisappear { model.stop() }
     }

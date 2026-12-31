@@ -271,6 +271,7 @@ struct PerformancePane: View {
                 } else if !model.message.isEmpty {
                     Text(model.message).font(.callout).textSelection(.enabled)
                 }
+                MaintenanceSection()
                 Divider()
                 Text("Login & background items").font(.title2.bold())
                 Text("Manage login apps and background permissions in System Settings. The list below shows installed launch definitions, including inactive ones.")

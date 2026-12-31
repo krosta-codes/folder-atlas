@@ -54,6 +54,12 @@ enum TCCService: String, CaseIterable, Sendable {
         }
     }
 
+    /// Apps cannot ask for Full Disk Access, only the user can turn it on.
+    var nextStep: String {
+        self == .fullDiskAccess ? "The app has no access until you turn it on again in System Settings."
+            : "The app has to ask again the next time it needs it."
+    }
+
     var settingsURL: URL {
         let anchor = switch self {
         case .accessibility: "Privacy_Accessibility"
@@ -644,7 +650,7 @@ struct PermissionResetSheet: View {
         let service = row.entry.service
         Text("Reset \(service.title) for \(row.name)?").font(.title2.bold()).fixedSize(horizontal: false, vertical: true)
         Text(row.entry.client).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
-        Text("macOS forgets the \(service.title) decision for this app. The app has to ask again the next time it needs it. No files are deleted.")
+        Text("macOS forgets the \(service.title) decision for this app. \(service.nextStep) No files are deleted.")
             .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
         if service == .automation, !model.targets(of: row).isEmpty {
             Text("This covers every app it controls: \(model.targets(of: row).joined(separator: ", ")).")
@@ -671,7 +677,7 @@ struct PermissionResetSheet: View {
         Label(outcome.title, systemImage: good ? "checkmark.circle.fill" : "exclamationmark.triangle")
             .font(.title2.bold()).foregroundStyle(good ? Color.mint : Color.orange)
         Text("\(row.entry.service.title) for \(row.name)").font(.headline).fixedSize(horizontal: false, vertical: true)
-        Text(explanation(outcome)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        Text(explanation(outcome, row.entry.service)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
         HStack {
             if !good {
                 Button("Open System Settings") { model.openSettings(row.entry.service.settingsURL) }
@@ -681,9 +687,9 @@ struct PermissionResetSheet: View {
         }.padding(.top, 4)
     }
 
-    private func explanation(_ outcome: ResetOutcome) -> String {
+    private func explanation(_ outcome: ResetOutcome, _ service: TCCService) -> String {
         switch outcome {
-        case .reset: "The list no longer has this entry. The app has to ask again."
+        case .reset: "The list no longer has this entry. " + service.nextStep
         case .stillListed: "The command ran, but macOS still lists this entry. You can change it in System Settings."
         case .couldNotCheck: "The command ran, but the list could not be read again, so the result is not confirmed."
         case .failed(let message): message

@@ -1,4 +1,4 @@
-// sources: Health.swift Monitor.swift MonitorDetail.swift Readings.swift TopApps.swift SpeedTest.swift SystemCommand.swift Scan.swift
+// sources: Health.swift Monitor.swift MonitorDetail.swift Readings.swift TopApps.swift SpeedTest.swift SystemCommand.swift Scan.swift Maintenance.swift AtlasPanel.swift
 import Foundation
 
 @main struct HealthCheck {

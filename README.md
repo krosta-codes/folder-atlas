@@ -20,6 +20,8 @@ I wanted to click through my disk without waiting. My own first version started 
 - Lists the 100 largest files, wherever they hide.
 - Suggests old caches, logs and installers. You review each one, and confirmed files go to the Trash.
 - Finds exact duplicates and similar photos. You pick what goes to the Trash, and at least one file of every group always stays.
+- Shows which apps have sensitive permissions and resets a single one after you confirm.
+- Flushes DNS, rebuilds the Spotlight or Mail index and thins local snapshots, each only when you ask.
 - Sits in the menu bar with free space, CPU, memory, battery and network.
 - Runs without an account, telemetry or AI. A model for the assistant is optional.
 
@@ -75,6 +77,7 @@ None needed. The app shows "On this Mac" and keeps its settings for your macOS u
 | What | Where it goes | Turn it off |
 |---|---|---|
 | Scan results and file names | stay in memory on your Mac | quit the app |
+| App permissions | read from macOS on your Mac when you open Protection, never sent | remove Full Disk Access |
 | Activity history (dates, counts, sizes) | stays on your Mac | Activity, Keep summaries |
 | Update check | a request to GitHub | Settings, Updates |
 | App update lookups | the app's own publisher, only when you ask | do not run it |
