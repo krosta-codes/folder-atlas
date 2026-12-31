@@ -1,7 +1,7 @@
-// sources: MonitorDetail.swift Readings.swift TopApps.swift SpeedTest.swift SystemCommand.swift Scan.swift Health.swift Monitor.swift Maintenance.swift AtlasPanel.swift StartupItems.swift
+// sources: MonitorDetail.swift Readings.swift TopApps.swift SpeedTest.swift SystemCommand.swift Scan.swift Health.swift Monitor.swift Maintenance.swift AtlasPanel.swift StartupItems.swift Sensors.swift DeviceBatteries.swift
 import SwiftUI
 
-@MainActor final class Calls { var quit: [pid_t] = [] ; var apps = 0 }
+@MainActor final class Calls { var quit: [pid_t] = [] ; var apps = 0; var devices = 0 }
 
 @main struct MonitorDetailCheck {
     static let longName = "Extraordinarily Long Invented Application Name For Layout Checks Professional Edition"
@@ -49,6 +49,10 @@ import SwiftUI
         return data
     }
 
+    static let mouse = DeviceBattery(id: "1", name: "Desk Mouse", kind: .mouse, levels: [.init(part: .single, percent: 64)])
+    static let earbuds = DeviceBattery(id: "2", name: "Invented Earbuds With A Rather Long Device Name", kind: .headphones, levels: [
+        .init(part: .left, percent: 100), .init(part: .right, percent: 95), .init(part: .chargingCase, percent: 40)])
+
     @MainActor static func render(_ data: MonitorDetailData, _ name: String) throws -> (png: Data, height: Int) {
         let view = MonitorDetailView(data: data, scrolls: false, actions: MonitorDetailActions(
             requestQuit: { _ in fatalError("Render must never invoke actions") },
@@ -61,6 +65,13 @@ import SwiftUI
         }
         try png.write(to: URL(fileURLWithPath: ".build/detail-\(name).png"))
         return (png, cg.height)
+    }
+
+    /// Visible differences only: two renders of the same view can differ by a rounding step.
+    static func differs(_ a: Data, _ b: Data) -> Bool {
+        let a = NSBitmapImageRep(data: a)!, b = NSBitmapImageRep(data: b)!
+        guard a.pixelsHigh == b.pixelsHigh, a.bytesPerRow == b.bytesPerRow else { return true }
+        return (0..<a.bytesPerRow * a.pixelsHigh).contains { abs(Int(a.bitmapData![$0]) - Int(b.bitmapData![$0])) > 24 }
     }
 
     /// The real scrolling view, drawn by AppKit without a window.
@@ -78,7 +89,10 @@ import SwiftUI
     static func sources(_ calls: Calls, result: QuitResult) -> MonitorDetailSources {
         MonitorDetailSources(
             disk: { nil }, battery: { nil }, memory: { nil }, installedMemory: { nil }, pressure: { nil }, swap: { nil },
-            load: { nil }, uptime: { nil }, network: { nil },
+            load: { nil }, uptime: { nil },
+            temperature: { TemperatureReading(cpu: 61, disk: 50, battery: 34) },
+            devices: { @MainActor in calls.devices += 1; return DeviceBatteryReading(devices: [mouse], mayBeIncomplete: false) },
+            network: { nil },
             apps: { @MainActor in
                 calls.apps += 1
                 return TopAppsReading(apps: [AppUsage(id: "a", name: "Photo Studio", bundlePath: "/Sample/a.app", pids: [901], memory: 5_000_000)],
@@ -120,6 +134,16 @@ import SwiftUI
         let desk = MonitorDetailModel(topic: .battery, sources: sources(desktop, result: .notPossible))
         await desk.load(noBattery: true)
         precondition(desktop.apps == 0 && !desk.data.loading)
+        precondition(desktop.devices == 1 && desk.data.devices?.devices == [mouse], "a Mac without a battery still shows its mouse")
+        for topic in MonitorTopic.allCases where topic != .battery {
+            let calls = Calls()
+            let model = MonitorDetailModel(topic: topic, sources: sources(calls, result: .notPossible))
+            await model.load()
+            precondition(calls.devices == 0, "only the battery panel reads devices")
+            precondition((model.data.temperature != nil) == (topic == .disk || topic == .cpu))
+        }
+        precondition(MonitorDetailData.degrees(nil) == nil && MonitorDetailData.degrees(49.6) == "50 °C")
+        precondition(MonitorDetailData.levels(mouse) == "64%" && MonitorDetailData.levels(earbuds) == "Left 100% · Right 95% · Case 40%")
 
         let absent = MonitorDetailData(topic: .disk)
         precondition(absent.text(nil) == "Not available" && absent.text("0 B") == "0 B", "missing value shown as a number")
@@ -143,6 +167,18 @@ import SwiftUI
         for topic in MonitorTopic.allCases {
             try shot(normal(topic), topic.rawValue)
             try shot(MonitorDetailData(topic: topic), topic.rawValue + "-missing")
+        }
+        for topic in [MonitorTopic.disk, .battery, .cpu] {
+            var data = normal(topic)
+            data.temperature = TemperatureReading(cpu: 61.4, disk: 50, battery: 33.9)
+            data.devices = DeviceBatteryReading(devices: [mouse, earbuds], mayBeIncomplete: true)
+            try shot(data, topic.rawValue + "-sensors")
+            // Nothing to show looks exactly like never asked: no row, no zero.
+            data.temperature = TemperatureReading()
+            data.devices = DeviceBatteryReading(devices: [], mayBeIncomplete: false)
+            let hidden = try render(data, topic.rawValue + "-hidden").png
+            precondition(!differs(hidden, images[topic.rawValue]!), "a missing sensor leaves a trace")
+            precondition(differs(images[topic.rawValue + "-sensors"]!, images[topic.rawValue]!), "a sensor is not shown")
         }
         var loading = MonitorDetailData(topic: .memory, loading: true)
         try shot(loading, "memory-loading")

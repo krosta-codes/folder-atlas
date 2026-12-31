@@ -26,6 +26,7 @@ I wanted to click through my disk without waiting. My own first version started 
 - Switches login and background programs off and on again. Their files stay where they are.
 - Turns the displays black and can lock keys and clicks for up to two minutes while you clean. Cmd+Esc stops it.
 - Sits in the menu bar with free space, CPU, memory, battery and network.
+- Shows chip, disk and battery temperatures and the battery of connected devices, where macOS provides them.
 - Runs without an account, telemetry or AI. A model for the assistant is optional.
 
 ## Install
@@ -95,6 +96,8 @@ None needed. The app shows "On this Mac" and keeps its settings for your macOS u
 - The map lives in memory, so quitting the app means one new scan.
 - The app is signed only for your own Mac. After a rebuild, macOS may ask for folder access again.
 - Menu bar managers can hide the icon, especially when the app is not in `/Applications`.
+- Temperatures come from an undocumented macOS interface and may disappear after a system update. The sensor names are known from Apple M4. On other Macs the rows can be missing.
+- Battery levels of Bluetooth devices appear only if macOS reports them, and many headphones do not.
 - The Protection page checks signatures and can run ClamAV if you installed it. It is not an antivirus.
 
 ---

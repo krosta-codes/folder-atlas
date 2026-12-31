@@ -83,6 +83,10 @@ struct MonitorDetailData {
     var load: LoadReading?
     var uptime: Double?
 
+    /// Rows for these two are left out while there is nothing to show.
+    var temperature: TemperatureReading?
+    var devices: DeviceBatteryReading?
+
     var network: NetworkReading?
     var incoming: String?
     var outgoing: String?
@@ -112,6 +116,12 @@ struct MonitorDetailData {
         incoming = value(live.incoming)
         outgoing = value(live.outgoing)
         hasNoBattery = live.battery == "No battery" && battery == nil
+    }
+
+    static func degrees(_ value: Double?) -> String? { value.map { String(format: "%.0f °C", $0) } }
+
+    static func levels(_ device: DeviceBattery) -> String {
+        device.levels.map { ($0.part == .single ? "" : $0.part.label + " ") + "\($0.percent)%" }.joined(separator: " · ")
     }
 
     static func duration(_ seconds: Double) -> String {
@@ -151,6 +161,8 @@ struct MonitorDetailSources {
     var swap: () -> SwapReading?
     var load: () -> LoadReading?
     var uptime: () -> Double?
+    var temperature: () async -> TemperatureReading?
+    var devices: () async -> DeviceBatteryReading?
     var network: () -> NetworkReading?
     var apps: () async throws -> TopAppsReading
     var target: @MainActor (AppUsage) -> QuitTarget?
@@ -163,7 +175,9 @@ struct MonitorDetailSources {
             memory: { MemorySplit.read() },
             installedMemory: { Int64(ProcessInfo.processInfo.physicalMemory) },
             pressure: { MemoryPressure.read() }, swap: { SwapReading.read() }, load: { LoadReading.read() },
-            uptime: { Uptime.read() }, network: { NetworkReading.read() },
+            uptime: { Uptime.read() },
+            temperature: { await TemperatureReading.read() }, devices: { await DeviceBattery.readWithStatus() },
+            network: { NetworkReading.read() },
             apps: { try await TopApps.measure() },
             target: { AppQuit.target(for: $0) }, icon: { $0.icon },
             quit: { await AppQuit.quit($0) })
@@ -194,8 +208,10 @@ struct MonitorDetailSources {
         switch data.topic {
         case .disk:
             next.disk = await sources.disk()
+            next.temperature = await sources.temperature()
         case .battery:
             next.battery = await sources.battery()
+            next.temperature = await sources.temperature()
         case .memory:
             next.memory = sources.memory()
             next.installedMemory = sources.installedMemory()
@@ -204,6 +220,7 @@ struct MonitorDetailSources {
         case .cpu:
             next.load = sources.load()
             next.uptime = sources.uptime()
+            next.temperature = await sources.temperature()
         case .network:
             next.network = sources.network()
         }
@@ -215,7 +232,15 @@ struct MonitorDetailSources {
         let wantsApps = metric != nil && !(data.topic == .battery && next.battery == nil && noBattery)
         next.loading = wantsApps && next.apps == nil
         data = next
-        guard wantsApps, let metric else { return }
+        if wantsApps, let metric { await loadApps(metric, number) }
+        guard data.topic == .battery, number == generation, !Task.isCancelled else { return }
+        // Slow, so it comes last and never holds up the rest.
+        let devices = await sources.devices()
+        guard number == generation, !Task.isCancelled else { return }
+        data.devices = devices
+    }
+
+    private func loadApps(_ metric: AppMetric, _ number: Int) async {
         let reading = try? await sources.apps()
         guard number == generation, !Task.isCancelled else { return }
         data.loading = false
@@ -466,6 +491,11 @@ struct MonitorDetailView: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// Left out when macOS gives no value: many Macs have no such sensor.
+    @ViewBuilder private func temperature(_ label: String, _ value: Double?) -> some View {
+        if let text = MonitorDetailData.degrees(value) { fact(label, text) }
+    }
+
     private func hero(_ picture: some View, @ViewBuilder facts: () -> some View) -> some View {
         HStack(spacing: 18) {
             picture
@@ -511,6 +541,7 @@ struct MonitorDetailView: View {
             fact("Free", fileSize(disk?.free))
             fact("Capacity", fileSize(disk?.capacity))
             fact("Format", disk?.fileSystem)
+            temperature("Temperature", data.temperature?.disk)
         }
         cards(card("Free space", shares.map { "\($0.free)%" }, free),
               card("SMART status", disk?.smartStatus, Self.smartRating(disk?.smartStatus)))
@@ -548,6 +579,7 @@ struct MonitorDetailView: View {
     @ViewBuilder private var battery: some View {
         if data.hasNoBattery {
             panel("No battery") { line("This Mac has no battery. It runs on the power cord.") }
+            devices
         } else {
             let battery = data.battery
             let state: String? = switch battery?.state {
@@ -565,13 +597,34 @@ struct MonitorDetailView: View {
                          battery?.minutesRemaining.map { MonitorDetailData.duration(Double($0) * 60) })
                 }
                 fact("Adapter", battery?.state == .onBattery ? "Not connected" : battery?.adapterWatts.map { "\($0) W" })
+                temperature("Temperature", data.temperature?.battery)
             }
             cards(card("Health", battery?.healthPercent.map { "\($0)%" },
                        AtlasRating.rate(.batteryHealth, battery?.healthPercent.map(Double.init)),
                        note: "Of design capacity. macOS may show a slightly different number."),
                   card("Charge cycles", battery?.cycles.map { $0.formatted() },
                        AtlasRating.rate(.batteryCycles, battery?.cycles.map(Double.init))))
+            devices
             appList("Using the most energy", note: "Average power while measuring")
+        }
+    }
+
+    @ViewBuilder private var devices: some View {
+        if let reading = data.devices, !reading.devices.isEmpty {
+            panel("Connected devices", note: reading.mayBeIncomplete ? "Some devices may be missing from this list." : nil) {
+                ForEach(reading.devices) { device in
+                    // Several levels take their own line, so the name stays readable.
+                    let layout = device.levels.count > 1
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                        : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+                    layout {
+                        Text(device.name).foregroundStyle(quiet).lineLimit(1).truncationMode(.middle)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text(MonitorDetailData.levels(device)).fontWeight(.semibold).monospacedDigit().fixedSize()
+                    }
+                    .font(.system(size: 12.5)).accessibilityElement(children: .combine)
+                }
+            }
         }
     }
 
@@ -639,6 +692,7 @@ struct MonitorDetailView: View {
             fact("Load, 1 min", number(load?.one))
             fact("Load, 5 min", number(load?.five))
             fact("Load, 15 min", number(load?.fifteen))
+            temperature("Chip temperature", data.temperature?.cpu)
         }
         cards(card("Load per core", number(load?.perCore), AtlasRating.rate(.cpuLoad, load?.perCore)),
               card("Uptime", data.uptime.map(MonitorDetailData.duration),

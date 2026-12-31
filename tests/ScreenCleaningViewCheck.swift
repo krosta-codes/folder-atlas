@@ -1,4 +1,4 @@
-// sources: ScreenCleaning.swift ScreenCleaningView.swift Presence.swift Automation.swift AtlasPanel.swift Scan.swift Rules.swift SafeTrash.swift Duplicates.swift KeepOne.swift Review.swift Records.swift FileRequest.swift Health.swift Monitor.swift MonitorDetail.swift Readings.swift TopApps.swift SpeedTest.swift SystemCommand.swift Maintenance.swift StartupItems.swift
+// sources: ScreenCleaning.swift ScreenCleaningView.swift Presence.swift Automation.swift AtlasPanel.swift Scan.swift Rules.swift SafeTrash.swift Duplicates.swift KeepOne.swift Review.swift Records.swift FileRequest.swift Health.swift Monitor.swift MonitorDetail.swift Readings.swift TopApps.swift SpeedTest.swift SystemCommand.swift Maintenance.swift StartupItems.swift Sensors.swift DeviceBatteries.swift
 import AppKit
 import SwiftUI
 import UserNotifications

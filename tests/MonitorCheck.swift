@@ -1,4 +1,4 @@
-// sources: Health.swift Monitor.swift MonitorDetail.swift Readings.swift TopApps.swift SpeedTest.swift SystemCommand.swift Scan.swift Presence.swift Maintenance.swift AtlasPanel.swift StartupItems.swift
+// sources: Health.swift Monitor.swift MonitorDetail.swift Readings.swift TopApps.swift SpeedTest.swift SystemCommand.swift Scan.swift Presence.swift Maintenance.swift AtlasPanel.swift StartupItems.swift Sensors.swift DeviceBatteries.swift
 import SwiftUI
 
 actor Flag {
@@ -13,7 +13,7 @@ actor Flag {
         MonitorNavigation { topic, folders in
             let sources = MonitorDetailSources(
                 disk: { nil }, battery: { nil }, memory: { nil }, installedMemory: { nil }, pressure: { nil }, swap: { nil },
-                load: { nil }, uptime: { nil }, network: { nil },
+                load: { nil }, uptime: { nil }, temperature: { nil }, devices: { nil }, network: { nil },
                 apps: {
                     await flag.start()
                     do { try await Task.sleep(for: .seconds(8)) } catch { await flag.cancel(); throw error }
