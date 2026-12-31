@@ -742,7 +742,7 @@ struct MailMover: Sendable {
     }
 
     func confirmation(count: Int) -> MailConfirmation {
-        let what = count == 1 ? "1 message" : "\(count) messages"
+        let what = count == 1 ? "1 mail" : "\(count) mails"
         var detail = "Apple Mail moves \(count == 1 ? "it" : "them") to the Trash of the account. Folder Atlas never empties Trash, "
             + "but your mail account or provider may erase old Trash by itself."
         if !mailIsRunning() { detail += " Mail is not open and will be opened." }
