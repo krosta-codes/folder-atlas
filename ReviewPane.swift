@@ -16,8 +16,15 @@ import AppKit
     @Published var showBatch = false
     @Published var outcomes = [TrashOutcome]()
     @Published var moving: Task<[TrashOutcome], Never>?
+    @Published var plan: KeepPlan?
+    @Published var planning = false
+    @Published var movedCount = 0
     let limit = 100
+    var records = Records()
+    var perform: @Sendable (TrashTicket) throws -> URL = { try sendToTrash($0) }
     func resetSelection() {
+        plan = nil
+        movedCount = 0
         selection.removeAll()
         batch.removeAll()
         outcomes.removeAll()
@@ -41,11 +48,116 @@ import AppKit
             do {
                 let found = try await work.value
                 report = found
-                Records().record(ActivityRecord(duplicates ? "Duplicate matches" : "Cleanup candidates", found.items.count, found.items.reduce(0) { $0 + $1.bytes }))
+                records.record(ActivityRecord(duplicates ? "Duplicate matches" : "Cleanup candidates", found.items.count, found.items.reduce(0) { $0 + $1.bytes }))
             }
             catch is CancellationError { message = "Stopped. No files moved." }
             catch { message = error.localizedDescription }
         }
+    }
+}
+
+// Duplicate selection and moves. Nothing here selects on its own.
+extension ReviewState {
+    /// Whole groups, so a selection never reaches a file that is not on screen.
+    func duplicateGroups() -> [[Finding]] {
+        var groups: [[Finding]] = []
+        for item in report?.items ?? [] {
+            if groups.last?.first?.group == item.group { groups[groups.count - 1].append(item) }
+            else { groups.append([item]) }
+        }
+        guard !query.isEmpty else { return groups }
+        return groups.filter { group in group.contains { $0.url.path.localizedStandardContains(query) } }
+    }
+
+    func canSelect(_ item: Finding, in group: [Finding]) -> Bool {
+        item.ticket != nil && group.contains { $0.url != item.url && !selection.contains($0.url) }
+    }
+
+    func setSelected(_ item: Finding, _ on: Bool, in group: [Finding]) {
+        guard moving == nil else { return }
+        message = nil
+        if !on { selection.remove(item.url) }
+        else if canSelect(item, in: group) { selection.insert(item.url) }
+    }
+
+    /// Replaces the selection, within the groups on screen.
+    func selectAll(but keep: KeepChoice) {
+        guard moving == nil else { return }
+        message = nil
+        let groups = duplicateGroups()
+        let blocked = Set(groups.joined().filter { $0.ticket == nil }.map(\.url))
+        selection = selectAllBut(keep, in: groups.map { $0.map { DatedFile(url: $0.url, date: $0.modified) } })
+            .subtracting(blocked)
+    }
+
+    /// Checks the selection against the disk, then asks. Nothing moves here.
+    func prepareMove() {
+        guard moving == nil, !planning, let report, !selection.isEmpty else { return }
+        let chosen = selection
+        var groups: [Int: [KeepFile]] = [:]
+        for item in report.items { groups[item.group, default: []].append(KeepFile(url: item.url, ticket: item.ticket)) }
+        let files = groups.sorted { $0.key < $1.key }.map(\.value)
+        planning = true
+        message = nil
+        Task {
+            let result = await Task.detached(priority: .userInitiated) {
+                planKeepOne(groups: files, selected: chosen, kind: .identical)
+            }.value
+            planning = false
+            guard chosen == selection, job == nil else { return }
+            switch result {
+            case .success(let value):
+                plan = value
+                outcomes.removeAll()
+                movedCount = 0
+                showBatch = true
+            case .failure(let refusal): message = refusal.message
+            }
+        }
+    }
+
+    func moveDuplicates(moved: @escaping (URL) -> Void) {
+        guard moving == nil, let plan else { return }
+        let perform = perform
+        let progress: @Sendable () -> Void = { [weak self] in Task { @MainActor in self?.movedCount += 1 } }
+        // The handle is the task that runs the move, so Stop cancels the move itself.
+        let work = Task.detached(priority: .userInitiated) {
+            moveKeepingOne(plan) { ticket in
+                let destination = try perform(ticket)
+                progress()
+                return destination
+            }
+        }
+        moving = work
+        Task {
+            let results = await work.value
+            let done = Set(results.filter { $0.destination != nil }.map(\.source))
+            let bytes = (report?.items ?? []).filter { done.contains($0.url) }.reduce(Int64.zero) { $0 + $1.bytes }
+            outcomes = results
+            self.plan = nil
+            selection.removeAll()
+            forget(done)
+            message = done.count == results.count ? nil : "Some files were kept. See the last receipt."
+            if !done.isEmpty {
+                records.record(ActivityRecord("Moved to Trash", done.count, bytes))
+                // After forget, so the owner no longer finds these files in these results.
+                for url in done { moved(url) }
+            }
+            moving = nil
+        }
+    }
+
+    /// Drops moved and vanished files, and groups that no longer hold two.
+    private func forget(_ done: Set<URL>) {
+        guard var next = report else { return }
+        next.items.removeAll { item in
+            var info = stat()
+            return done.contains(item.url) || (lstat(item.url.path, &info) != 0 && errno == ENOENT)
+        }
+        let counts = next.items.reduce(into: [Int: Int]()) { $0[$1.group, default: 0] += 1 }
+        next.items.removeAll { counts[$0.group, default: 0] < 2 }
+        next.groups = counts.values.filter { $0 > 1 }.count
+        report = next
     }
 }
 
@@ -63,7 +175,10 @@ struct ReviewPane: View {
     var body: some View {
         VStack(spacing: 0) {
             if let report = state.report {
-                VStack(spacing: 0) { findings(report) }.atlasPanel()
+                VStack(spacing: 0) {
+                    if duplicates { DuplicateResults(root: root, report: report, state: state) }
+                    else { findings(report) }
+                }.atlasPanel()
             } else {
                 Spacer()
                 if let job = state.job {
@@ -81,8 +196,11 @@ struct ReviewPane: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { state.hidden = Records().ignored }
         .onDisappear { state.job?.cancel() }
-        .sheet(isPresented: $state.showBatch) {
-            batchReview.interactiveDismissDisabled(state.moving != nil)
+        .sheet(isPresented: $state.showBatch, onDismiss: { state.plan = nil }) {
+            Group {
+                if duplicates { DuplicateReview(state: state, moved: moved) }
+                else { batchReview }
+            }.interactiveDismissDisabled(state.moving != nil)
         }
         .sheet(item: $state.pending) { item in
             VStack(alignment: .leading, spacing: 15) {
@@ -120,10 +238,10 @@ struct ReviewPane: View {
     }
 
     @ViewBuilder private func findings(_ report: ReviewReport) -> some View {
-        let visible = report.visibleItems(ignoring: duplicates ? [] : state.hidden)
+        let visible = report.visibleItems(ignoring: state.hidden)
         let items = visible.filter { state.query.isEmpty || $0.url.path.localizedStandardContains(state.query) }
         HStack {
-            Text(duplicates ? "\(report.groups) matching \(report.groups == 1 ? "group" : "groups")" : "\(visible.count) \(visible.count == 1 ? "candidate" : "candidates")").font(.headline)
+            Text("\(visible.count) \(visible.count == 1 ? "candidate" : "candidates")").font(.headline)
             Spacer()
             TextField("Filter paths", text: $state.query).textFieldStyle(.roundedBorder).frame(width: 180)
             Button("Refresh") { state.run(root, duplicates: duplicates) }.studioElement("review.refresh", "Refresh results")
@@ -136,12 +254,10 @@ struct ReviewPane: View {
                 Button("Show in Trash") { NSWorkspace.shared.activateFileViewerSelecting([receipt]) }
             }.padding(8)
         }
-        if !duplicates {
-            selectionBar(items)
-        }
+        selectionBar(items)
         List(items) { item in
             HStack(spacing: 12) {
-                if !duplicates, item.ticket != nil {
+                if item.ticket != nil {
                     Toggle("Select " + item.url.lastPathComponent, isOn: Binding(
                         get: { state.selection.contains(item.url) },
                         set: { selected in
@@ -152,7 +268,7 @@ struct ReviewPane: View {
                     .disabled(state.selection.count >= state.limit && !state.selection.contains(item.url))
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.reason).font(.caption.weight(.medium)).foregroundStyle(duplicates ? Pane.duplicates.light : Pane.cleanup.light)
+                    Text(item.reason).font(.caption.weight(.medium)).foregroundStyle(Pane.cleanup.light)
                     Text(item.url.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
                     Text(item.url.deletingLastPathComponent().path).foregroundStyle(.secondary)
                         .font(.caption).lineLimit(1).truncationMode(.middle)
@@ -160,12 +276,10 @@ struct ReviewPane: View {
                 Spacer()
                 Text(item.bytes.formatted(.byteCount(style: .file))).monospacedDigit()
                 Button("Reveal") { reveal(item) }
-                if !duplicates {
-                    Button("Ignore") { state.selection.remove(item.url); Records().ignore(item.url); state.hidden = Records().ignored }.help("Ignore this path in future cleanup reviews")
-                    if item.ticket != nil {
-                        Button("Review…") { state.pending = item }
-                    } else { Text("Protected").help("File status or location prevents moving this item") }
-                }
+                Button("Ignore") { state.selection.remove(item.url); Records().ignore(item.url); state.hidden = Records().ignored }.help("Ignore this path in future cleanup reviews")
+                if item.ticket != nil {
+                    Button("Review…") { state.pending = item }
+                } else { Text("Protected").help("File status or location prevents moving this item") }
             }.buttonStyle(.bordered).padding(.vertical, 6)
         }.scrollContentBackground(.hidden).overlay {
             if items.isEmpty {
@@ -176,7 +290,7 @@ struct ReviewPane: View {
         HStack {
             Text("\(items.count) shown · \(report.checked) eligible files · \(report.skipped) \(report.skipped == 1 ? "entry" : "entries") excluded")
             Spacer()
-            if !duplicates && !state.hidden.isEmpty { Button("Reset ignored (\(state.hidden.count))") { Records().resetIgnored(); state.hidden.removeAll() } }
+            if !state.hidden.isEmpty { Button("Reset ignored (\(state.hidden.count))") { Records().resetIgnored(); state.hidden.removeAll() } }
         }.font(.callout).foregroundStyle(.secondary).padding(12)
     }
 }
@@ -264,5 +378,213 @@ private extension ReviewPane {
             }
             state.moving = nil
         }
+    }
+}
+
+private func byteText(_ bytes: Int64) -> String { bytes.formatted(.byteCount(style: .file)) }
+private func fileCount(_ count: Int) -> String { "\(count.formatted()) \(count == 1 ? "file" : "files")" }
+private func folderText(_ url: URL) -> String { (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath }
+
+private enum DuplicateRow: Identifiable {
+    case header(group: Int, files: Int, bytes: Int64, selected: Int)
+    case file(Finding, group: [Finding], last: Bool)
+    var id: AnyHashable {
+        switch self {
+        case .header(let group, _, _, _): AnyHashable(group)
+        case .file(let item, _, _): AnyHashable(item.url)
+        }
+    }
+}
+
+struct DuplicateResults: View {
+    let root: URL
+    let report: ReviewReport
+    @ObservedObject var state: ReviewState
+
+    var body: some View {
+        let groups = state.duplicateGroups()
+        // One flat lazy list, so a group with thousands of copies stays as cheap as many small ones.
+        let rows = groups.flatMap { group -> [DuplicateRow] in
+            [.header(group: group[0].group, files: group.count, bytes: group[0].bytes,
+                     selected: group.filter { state.selection.contains($0.url) }.count)]
+                + group.enumerated().map { .file($0.element, group: group, last: $0.offset == group.count - 1) }
+        }
+        let chosen = report.items.filter { state.selection.contains($0.url) }
+        let busy = state.moving != nil || state.planning
+        HStack {
+            Text("\(report.groups.formatted()) matching \(report.groups == 1 ? "group" : "groups")").font(.headline)
+            Spacer()
+            TextField("Filter paths", text: $state.query).textFieldStyle(.roundedBorder).frame(width: 180)
+                .help("Shows every file of a group with a matching path")
+            Button("Refresh") { state.run(root, duplicates: true) }.disabled(busy).studioElement("review.refresh", "Refresh results")
+        }.padding(14)
+        if let message = state.message {
+            Text(message).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.bottom, 8)
+        }
+        HStack {
+            Button("Select all but newest") { state.selectAll(but: .newest) }
+                .disabled(groups.isEmpty || busy).studioElement("duplicates.newest", "Select all but newest")
+            Button("Select all but oldest") { state.selectAll(but: .oldest) }
+                .disabled(groups.isEmpty || busy).studioElement("duplicates.oldest", "Select all but oldest")
+            Button("Clear selection") { state.selection.removeAll(); state.message = nil }
+                .disabled(state.selection.isEmpty || busy).studioElement("review.clear", "Clear selection")
+            Spacer()
+            if !state.outcomes.isEmpty { Button("Last receipt") { state.showBatch = true } }
+        }.padding(.horizontal, 14).padding(.bottom, 10)
+        Divider()
+        ScrollView {
+            LazyVStack(spacing: 0) {
+                ForEach(rows) { row in
+                    switch row {
+                    case .header(_, let files, let bytes, let selected): header(files, bytes, selected)
+                    case .file(let item, let group, let last): file(item, group, last: last)
+                    }
+                }
+            }.padding(.horizontal, 14).padding(.bottom, 14)
+        }.frame(maxHeight: .infinity).overlay {
+            if groups.isEmpty {
+                Text(report.items.isEmpty ? "No matches found among eligible files" : "No visible matches").foregroundStyle(.secondary)
+            }
+        }
+        Divider()
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(chosen.isEmpty ? "Nothing selected" : "\(fileCount(chosen.count)) selected, \(byteText(chosen.reduce(0) { $0 + $1.bytes }))")
+                    .font(.callout.weight(.medium)).monospacedDigit()
+                Text("\(groups.count.formatted()) shown · \(report.checked.formatted()) eligible files · \(report.skipped.formatted()) \(report.skipped == 1 ? "entry" : "entries") excluded")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if state.planning { ProgressView().controlSize(.small).accessibilityLabel("Checking the selection") }
+            Button(chosen.isEmpty ? "Move to Trash" : "Move \(fileCount(chosen.count)) to Trash") { state.prepareMove() }
+                .buttonStyle(.borderedProminent).keyboardShortcut(.delete, modifiers: .command)
+                .disabled(chosen.isEmpty || busy).studioElement("duplicates.move", "Move selected duplicates")
+        }.padding(12)
+    }
+
+    private func header(_ files: Int, _ bytes: Int64, _ selected: Int) -> some View {
+        HStack {
+            Text("\(files.formatted()) identical files, \(byteText(bytes)) each").font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            if selected > 0 { Text("\(selected.formatted()) selected").font(.caption).foregroundStyle(Pane.duplicates.light) }
+        }.padding(.horizontal, 12).padding(.vertical, 9)
+            .background(.white.opacity(0.11), in: UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12))
+            .padding(.top, 14)
+    }
+
+    private func file(_ item: Finding, _ group: [Finding], last: Bool) -> some View {
+        let selected = state.selection.contains(item.url)
+        let allowed = selected || state.canSelect(item, in: group)
+        let note = item.blocked ?? (allowed ? nil : "Stays: last copy")
+        let name = item.url.lastPathComponent
+        let folder = folderText(item.url)
+        let date = item.modified?.formatted(date: .abbreviated, time: .shortened) ?? "Date not available"
+        return HStack(spacing: 12) {
+            Group {
+                if item.ticket == nil {
+                    Image(systemName: "lock.fill").foregroundStyle(.secondary).accessibilityLabel(item.blocked ?? "Stays in place")
+                } else {
+                    Toggle("Select \(name) in \(folder), changed \(date)", isOn: Binding(
+                        get: { state.selection.contains(item.url) },
+                        set: { state.setSelected(item, $0, in: group) }
+                    )).toggleStyle(.checkbox).labelsHidden().disabled(!allowed || state.moving != nil)
+                        .accessibilityHint(note ?? "")
+                }
+            }.frame(width: 18)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                Text(folder).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            }.help(item.url.path)
+            Spacer(minLength: 8)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(date).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                if let note { Text(note).font(.caption.weight(.semibold)) }
+            }.lineLimit(1).fixedSize()
+            Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+                .accessibilityLabel("Reveal \(name) in Finder")
+        }.buttonStyle(.bordered).padding(.horizontal, 12).padding(.vertical, 9)
+            .background(selected ? Pane.duplicates.light.opacity(0.14) : .white.opacity(0.045),
+                        in: UnevenRoundedRectangle(bottomLeadingRadius: last ? 12 : 0, bottomTrailingRadius: last ? 12 : 0))
+            .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.07)).frame(height: 1) }
+    }
+}
+
+/// Confirmation, progress and receipt of a duplicate move.
+struct DuplicateReview: View {
+    @ObservedObject var state: ReviewState
+    let moved: (URL) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if state.moving != nil { progress }
+            else if let plan = state.plan { confirmation(plan) }
+            else { receipt }
+        }.frame(width: 520, height: 440, alignment: .topLeading).padding(24)
+    }
+
+    private func row(_ url: URL, detail: String?, warning: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(url.lastPathComponent).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+            Text(folderText(url)).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            if let detail { Text(detail).font(.callout).foregroundStyle(warning ? .orange : .secondary).fixedSize(horizontal: false, vertical: true) }
+        }.help(url.path).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func list<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        ScrollView { LazyVStack(alignment: .leading, spacing: 12) { content() }.padding(12) }
+            .frame(maxHeight: .infinity).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder private func confirmation(_ plan: KeepPlan) -> some View {
+        let sources = plan.sources
+        let going = Set(sources)
+        let bytes = (state.report?.items ?? []).filter { going.contains($0.url) }.reduce(Int64.zero) { $0 + $1.bytes }
+        Text("Move \(fileCount(sources.count)) to Trash?").font(.title2.bold())
+        Text("\(byteText(bytes)) in total. At least one copy of each group stays where it is.")
+        Text(cloneSpaceNotice + " You can put files back in Finder until you empty the Trash.")
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        list { ForEach(sources, id: \.self) { row($0, detail: nil) } }
+        HStack {
+            Button("Cancel") { state.showBatch = false }.keyboardShortcut(.cancelAction)
+            Spacer()
+            Button("Move \(fileCount(sources.count)) to Trash", role: .destructive) { state.moveDuplicates(moved: moved) }
+        }
+    }
+
+    @ViewBuilder private var progress: some View {
+        let total = state.plan?.sources.count ?? 0
+        Text("Moving to Trash").font(.title2.bold())
+        ProgressView(value: Double(min(state.movedCount, total)), total: Double(max(total, 1)))
+        Text("\(state.movedCount.formatted()) of \(total.formatted()) moved. Each file is checked against the copy that stays.")
+            .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Spacer()
+        Button("Stop after current file") { state.moving?.cancel() }.keyboardShortcut(.cancelAction)
+    }
+
+    @ViewBuilder private var receipt: some View {
+        let kept = state.outcomes.filter { $0.destination == nil }
+        let gone = state.outcomes.filter { $0.destination != nil }
+        Text("Moved \(gone.count.formatted()) of \(state.outcomes.count.formatted()) to Trash").font(.title2.bold())
+        list {
+            if !kept.isEmpty {
+                Text("Not moved (\(kept.count.formatted()))").font(.headline).accessibilityAddTraits(.isHeader)
+                ForEach(kept) { row($0.source, detail: $0.failure ?? "Check Trash", warning: true) }
+            }
+            if !gone.isEmpty {
+                Text("In the Trash (\(gone.count.formatted()))").font(.headline).accessibilityAddTraits(.isHeader)
+                    .padding(.top, kept.isEmpty ? 0 : 8)
+                ForEach(gone) { result in
+                    HStack {
+                        row(result.source, detail: nil)
+                        if let url = result.destination {
+                            Button("Show in Trash") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                        }
+                    }
+                }
+            }
+        }
+        Button("Done") { state.showBatch = false }.keyboardShortcut(.cancelAction)
     }
 }
