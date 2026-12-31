@@ -43,13 +43,15 @@ struct KeepPlan: Sendable {
     fileprivate struct Move: Sendable {
         let url: URL
         let ticket: TrashTicket
+        /// False when the file already differed from its ticket at planning time. It never moves.
+        let unchangedAtPlan: Bool
         /// Every group that loses this file. Each one must still keep another.
         let groups: [Int]
     }
     let kind: KeepKind
-    fileprivate let groups: [[KeepFile]]
+    /// Per group, the files that are not selected.
+    fileprivate let others: [[KeepFile]]
     fileprivate let moves: [Move]
-    fileprivate let selectedPaths: Set<Data>
     fileprivate let selectedIdentities: Set<FileIdentity>
     var sources: [URL] { moves.map(\.url) }
 }
@@ -102,45 +104,58 @@ func planKeepOne(groups: [[KeepFile]], selected: Set<URL>, kind: KeepKind) -> Re
         }
     }
 
-    let selectedIdentities = Set(selected.compactMap { FileIdentity($0) })
-    var order: [URL] = []
-    var planned = Set<Data>()
-    var names: [FileIdentity: Data] = [:]
+    // One look per path, and an index from path and from identity to the groups that list it.
+    var identities: [Data: FileIdentity] = [:]
+    var groupsByPath: [Data: [Int]] = [:]
+    var groupsByIdentity: [FileIdentity: [Int]] = [:]
+    var seen = Set<Data>()
     for (index, group) in groups.enumerated() {
-        var loses = false
         for file in group {
             let path = pathKey(file.url)
-            let identity = FileIdentity(file.url)
-            guard selectedPaths.contains(path) || identity.map(selectedIdentities.contains) == true else { continue }
-            loses = true
-            guard selectedPaths.contains(path) else { continue }
-            // Another spelling of a file already planned is the same move.
-            let name = identity.map { names[$0] ?? path } ?? path
-            if let identity { names[identity] = name }
-            if planned.insert(name).inserted { order.append(file.url) }
+            if seen.insert(path).inserted { identities[path] = FileIdentity(file.url) }
+            groupsByPath[path, default: []].append(index)
+            if let identity = identities[path] { groupsByIdentity[identity, default: []].append(index) }
         }
-        guard loses else { continue }
-        let stays = group.contains { file in
-            guard !selectedPaths.contains(pathKey(file.url)),
-                  let identity = stayingFile(file, kind: kind) else { return false }
+    }
+    let selectedIdentities = Set(selectedPaths.compactMap { identities[$0] })
+    var losing = Set<Int>()
+    for path in selectedPaths {
+        losing.formUnion(groupsByPath[path] ?? [])
+        if let identity = identities[path] { losing.formUnion(groupsByIdentity[identity] ?? []) }
+    }
+    let others = groups.map { group in group.filter { !selectedPaths.contains(pathKey($0.url)) } }
+    for index in losing.sorted() {
+        let stays = others[index].contains { file in
+            guard let identity = stayingFile(file, kind: kind) else { return false }
             return !selectedIdentities.contains(identity)
         }
         guard stays else {
             return refuse("Nothing moved: group \(index + 1) would have no other \(kind == .identical ? "copy" : "similar photo") left. Keep at least one file in it.")
         }
     }
-    // A second pass, so a move knows every group that holds its file under any name.
-    let moves = order.map { url -> KeepPlan.Move in
-        let identity = FileIdentity(url)
-        let holding = groups.indices.filter { index in
-            groups[index].contains { file in
-                pathKey(file.url) == pathKey(url) || (identity != nil && FileIdentity(file.url) == identity)
-            }
+
+    var moves: [KeepPlan.Move] = []
+    var planned = Set<FileIdentity>()
+    var taken = Set<Data>()
+    for file in groups.joined() {
+        let path = pathKey(file.url)
+        guard selectedPaths.contains(path), taken.insert(path).inserted else { continue }
+        var holding = Set(groupsByPath[path] ?? [])
+        if let identity = identities[path] {
+            // Another spelling of a file already planned is the same move.
+            guard planned.insert(identity).inserted else { continue }
+            holding.formUnion(groupsByIdentity[identity] ?? [])
         }
-        return KeepPlan.Move(url: url, ticket: tickets[pathKey(url)]!, groups: holding)
+        let ticket = tickets[path]!
+        // The ticket matching now means the identity read above is the only file this can move.
+        var current: FileIdentity?
+        _ = try? validatedTrashMove(ticket) { current = FileIdentity($0); return $0 }
+        moves.append(KeepPlan.Move(url: file.url, ticket: ticket,
+                                   unchangedAtPlan: current != nil && current == identities[path],
+                                   groups: holding.sorted()))
     }
-    return .success(KeepPlan(kind: kind, groups: groups, moves: moves,
-                             selectedPaths: selectedPaths, selectedIdentities: selectedIdentities))
+    return .success(KeepPlan(kind: kind, others: others, moves: moves,
+                             selectedIdentities: selectedIdentities))
 }
 
 private let stoppedBeforeMove = KeepRefusal(message: "Not moved: stopped before this file.")
@@ -148,21 +163,20 @@ private let stoppedBeforeMove = KeepRefusal(message: "Not moved: stopped before 
 /// Looks at the disk again. Throws unless every group of this file still keeps another one.
 private func confirm(_ move: KeepPlan.Move, of plan: KeepPlan) throws {
     try Task.checkCancellation()
-    guard unchanged(move.ticket) else {
+    guard move.unchangedAtPlan, unchanged(move.ticket) else {
         try Task.checkCancellation()
         throw KeepRefusal(message: "Kept: this file changed since the scan or is protected.")
     }
-    var taken = plan.selectedIdentities
-    for other in plan.moves {
-        if let identity = FileIdentity(other.url) { taken.insert(identity) }
-    }
+    // A kept file must not be any file this run can move, wherever that file is now. A move only
+    // happens while its ticket matches, and it matched when the identity was recorded, so
+    // `selectedIdentities` holds them all even after renames. The other moves need no new look.
     let similar = plan.kind == .similar
     for index in move.groups {
         var found = false
         var differs = false
-        for file in plan.groups[index] where !plan.selectedPaths.contains(pathKey(file.url)) {
+        for file in plan.others[index] {
             try Task.checkCancellation()
-            guard let identity = stayingFile(file, kind: plan.kind), !taken.contains(identity) else { continue }
+            guard let identity = stayingFile(file, kind: plan.kind), !plan.selectedIdentities.contains(identity) else { continue }
             if !similar, try !sameContent(file.url, move.url) {
                 differs = true
                 continue

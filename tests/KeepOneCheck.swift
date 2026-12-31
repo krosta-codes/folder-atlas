@@ -69,7 +69,9 @@ import Darwin
         try changesDuringTheRun()
         try similarPhotos()
         try await cancellation()
+        try selectedElsewhere()
         helpers()
+        try scale()
         precondition(cloneSpaceNotice.contains("APFS clones"))
         print("PASS keep-one rule: groups, spellings, links, changes before and during a run, photos, cancel, selection")
     }
@@ -220,6 +222,52 @@ import Darwin
         precondition(results.map(\.source) == [b, c, e])
         precondition(results.map { $0.destination != nil } == [false, false, true])
         precondition(results[1].failure == "Move failed." && there(b) && there(c) && !there(e))
+    }
+
+    static func selectedElsewhere() throws {
+        // A selected file of another group takes a kept file's name after planning.
+        var dir = try folder()
+        var k = try write(dir, "k"), m = try write(dir, "m")
+        // Same bytes everywhere, so only the identity check can refuse this.
+        var s = try write(dir, "s"), t = try write(dir, "t")
+        var planned = plan([files([k, m]), files([t, s])], [m, s])
+        precondition(rename(s.path, k.path) == 0)
+        var moves = 0
+        var results = moveKeepingOne(planned) { moves += 1; return try binned($0) }
+        precondition(moves == 0 && results.allSatisfy { $0.destination == nil } && there(k) && there(m))
+
+        // A file that already differs from its ticket at planning time never moves.
+        dir = try folder()
+        k = try write(dir, "k"); m = try write(dir, "m")
+        s = try write(dir, "s", 8); t = try write(dir, "t", 8)
+        let groups = [files([k, m]), files([t, s])]
+        try Data(repeating: 8, count: 200_000).write(to: s)
+        planned = plan(groups, [m, s])
+        results = moveKeepingOne(planned, perform: binned)
+        precondition(results.map { $0.destination != nil } == [true, false] && there(s))
+        precondition(results[1].failure!.contains("changed since the scan"))
+    }
+
+    static func scale() throws {
+        let dir = try folder()
+        var groups: [[KeepFile]] = [], selected: [URL] = []
+        for group in 0..<1000 {
+            let urls = try (0..<5).map { try write(dir, "g\(group)-\($0)", UInt8(group % 251), size: 16) }
+            groups.append(files(urls))
+            selected += urls.dropFirst()
+        }
+        let clock = ContinuousClock()
+        var start = clock.now
+        let planned = plan(groups, selected)
+        let planning = clock.now - start
+        start = clock.now
+        let results = moveKeepingOne(planned, perform: binned)
+        let running = clock.now - start
+        print("5000 files: planning \(planning), moving \(running)")
+        fflush(stdout)
+        precondition(results.count == 4000 && results.allSatisfy { $0.destination != nil })
+        precondition(groups.allSatisfy { there($0[0].url) })
+        precondition(planning < .seconds(1) && running < .seconds(15))
     }
 
     static func similarPhotos() throws {
