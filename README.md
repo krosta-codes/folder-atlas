@@ -27,7 +27,8 @@ I wanted to click through my disk without waiting. My own first version started 
 - Removes cookies and history for the sites you pick in Chrome, Dia, Edge, Brave, Arc, Vivaldi, Chromium and Firefox, with a backup for 7 days.
 - Lists who sends you the most mail in Apple Mail, helps you unsubscribe and moves the mails of chosen senders to Trash.
 - Turns the displays black and can lock keys and clicks for up to two minutes while you clean. Cmd+Esc stops it.
-- Sits in the menu bar with free space, CPU, memory, battery and network.
+- Sits in the menu bar with free space, CPU, memory, battery and network. A click on a card shows details and the apps that use the most.
+- Tests your connection speed when you ask.
 - Shows chip, disk and battery temperatures and the battery of connected devices, where macOS provides them.
 - Runs without an account, telemetry or AI. A model for the assistant is optional.
 
@@ -86,6 +87,7 @@ None needed. The app shows "On this Mac" and keeps its settings for your macOS u
 | App permissions | read from macOS on your Mac when you open Protection, never sent | remove Full Disk Access |
 | Activity history (dates, counts, sizes) | stays on your Mac | Activity, Keep summaries |
 | Update check | a request to GitHub | Settings, Updates |
+| Speed test | data to and from Apple's servers for about 30 seconds, only when you start it | do not run it |
 | App update lookups | the app's own publisher, only when you ask | do not run it |
 | Browser cookies and history | site names and counts are read on your Mac when you press Show sites, never cookie names, values, addresses or titles. Backups stay in `~/Library/Application Support/Folder Atlas/Browser Backups` for 7 days | do not press it; delete the folder |
 | Mail senders | sender names, addresses, dates and sizes are read from the header lines of downloaded mail on your Mac when you press List senders, and stay in memory | do not press it |
