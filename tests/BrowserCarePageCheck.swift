@@ -170,16 +170,18 @@ final class PretendWindow: NSWindow {
     @MainActor static func main() async throws {
         _ = NSApplication.shared
         await visibility()
+        await hosted()
         windowWatch()
         await setup()
         rules()
         await choosing()
+        await lastCopy()
         await actions()
         await interrupted()
         await large()
         hostile()
         try await pictures()
-        print("PASS browser care page: listens only when shown, setup states, confirmations, unused and duplicate rules, outcomes, lost connection, 2,000 tabs, pictures")
+        print("PASS browser care page: listens only when shown, one connection through every state of the page, setup states, confirmations, unused and duplicate rules, the last copy stays, outcomes, lost connection, 2,000 tabs, pictures")
     }
 
     @MainActor static func visibility() async {
@@ -234,6 +236,62 @@ final class PretendWindow: NSWindow {
         expect(busy.model.startProblem == nil && busy.model.state == .listening && busy.fake.count("start") == 2, "retry")
     }
 
+    /// The page changes its whole content while it stays on screen. That must not end the connection.
+    @MainActor static func hosted() async {
+        let rig = Rig()
+        let model = rig.model
+        let host = NSHostingView(rootView: BrowserCarePane(model: model))
+        let window = PretendWindow(contentRect: CGRect(x: 0, y: 0, width: 643, height: 590), styleMask: [.borderless],
+                                   backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        host.sizingOptions = []
+        window.contentView = host
+        func draw() async {
+            for _ in 0..<6 {
+                host.layoutSubtreeIfNeeded()
+                await settle(20)
+            }
+        }
+        func same(_ when: String) {
+            expect(model.listening && model.connected && model.entries != nil && rig.fake.count("start") == 1
+                   && rig.fake.count("stop") == 0,
+                   "\(when): start \(rig.fake.count("start")), stop \(rig.fake.count("stop")), connected \(model.connected)")
+        }
+        await draw()
+        expect(model.listening && rig.fake.count("start") == 1, "the shown page does not listen")
+        rig.fake.emit(.connected(version: "1.0.0"))
+        await draw()
+        same("connected")
+        model.select(9, true)
+        model.ask(.close)
+        await draw()
+        same("question")
+        expect(model.question != nil, "the question vanished")
+        model.cancel()
+        await draw()
+        same("cancelled")
+        model.ask(.suspend)
+        rig.fake.actionSeconds = 0.2
+        let run = Task { await model.confirm() }
+        await draw()
+        await run.value
+        await draw()
+        same("after a run")
+
+        // As AppKit does it: the word first, then the window is gone. The page goes back to the setup.
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+        window.shown = false
+        await draw()
+        expect(!model.listening && rig.fake.count("start") == 1 && rig.fake.count("stop") == 1, "listens without a window")
+        window.shown = true
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+        await draw()
+        expect(model.listening && rig.fake.count("start") == 2, "does not listen in the reopened window")
+        window.contentView = nil
+        await settle()
+        expect(!model.listening && rig.fake.count("stop") == 2, "listens after the page has gone")
+    }
+
     @MainActor static func windowWatch() {
         var said: [Bool] = []
         let view = BrowserCareWindowView { said.append($0) }
@@ -259,6 +317,11 @@ final class PretendWindow: NSWindow {
         // Covered by Chrome: AppKit still calls it visible.
         expect(post(NSWindow.didChangeOcclusionStateNotification) == true, "covered")
         expect(post(NSWindow.didBecomeKeyNotification) == true, "key")
+        view.removeFromSuperview()
+        window.shown = false
+        said = []
+        window.contentView?.addSubview(view)
+        expect(said == [false], "a view in a closed window called itself visible: \(said)")
         view.removeFromSuperview()
         expect(post(NSWindow.willCloseNotification) == nil, "observer left behind")
     }
@@ -437,6 +500,65 @@ final class PretendWindow: NSWindow {
         rig.fake.listError = .timedOut
         await model.refresh()
         expect(model.entries?.count == 10 && model.note?.contains("from before") == true && !model.reading, "failed refresh")
+    }
+
+    /// "Select duplicates" promises that one copy stays, also when Chrome changed since the list was read.
+    @MainActor static func lastCopy() async {
+        func without(_ gone: Int...) -> [BrowserCareTab] { sample().filter { !gone.contains($0.tab) } }
+
+        // 5 and 10 are kept, 3 and 9 are the spare copies.
+        let rig = Rig()
+        let model = await rig.connected()
+        model.selectDuplicates()
+        await model.refresh()
+        expect(Set(model.selection.keys) == [3, 9], "a refresh dropped good ticks")
+        rig.fake.tabs = without(5)
+        await model.refresh()
+        expect(Set(model.selection.keys) == [9], "the last copy stayed ticked: \(model.selection.keys.sorted())")
+
+        // A tick the person made, before or after the button, is theirs.
+        let own = Rig()
+        let mine = await own.connected()
+        mine.select(3, true)
+        mine.selectDuplicates()
+        mine.select(9, false)
+        mine.select(9, true)
+        own.fake.tabs = without(5, 10)
+        await mine.refresh()
+        expect(Set(mine.selection.keys) == [3, 9], "a tick by hand was dropped")
+
+        // Without a refresh in between.
+        let stale = Rig()
+        let old = await stale.connected()
+        old.selectDuplicates()
+        old.ask(.close)
+        stale.fake.tabs = without(5)
+        await old.confirm()
+        expect(stale.fake.count("close") == 0 && !old.running && old.outcome == nil, "closed the last copy")
+        expect(Set(old.selection.keys) == [9] && old.entries?.count == 10 && old.note?.contains("nothing was closed") == true,
+               "not explained: \(old.note ?? "nil")")
+        old.ask(.close)
+        await old.confirm()
+        expect(stale.fake.sent.map { $0.map(\.tab) } == [[9]] && old.outcome?.allDone == true, "the second try")
+
+        // No fresh list, so nothing is sent.
+        let blind = Rig()
+        let unread = await blind.connected()
+        unread.selectDuplicates()
+        unread.ask(.close)
+        blind.fake.listError = .timedOut
+        await unread.confirm()
+        expect(blind.fake.count("close") == 0 && unread.outcome?.counts == [.notSent: 2] && !unread.running, "closed unseen")
+
+        // Two different long addresses can look the same once cut.
+        let cut = "https://cut.example.com/" + String(repeating: "a", count: 1976)
+        let long = Rig([tab(1, "One", cut), tab(2, "Two", "https://b.example.com/")])
+        let page = await long.connected()
+        page.select(1, true)
+        page.select(2, true)
+        long.fake.tabs = [tab(1, "Another page", cut), tab(2, "Two", "https://b.example.com/")]
+        await page.refresh()
+        expect(Set(page.selection.keys) == [2], "a tick moved to another page: \(page.selection.keys.sorted())")
     }
 
     @MainActor static func actions() async {

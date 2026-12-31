@@ -6,7 +6,7 @@ enum Tool: String, CaseIterable, Identifiable {
     case smart = "Smart Scan", bubbles = "Space Map", similar = "Similar Photos"
     case apps = "Applications", performance = "Performance", protection = "Protection"
     case screenCleaning = "Screen Cleaning"
-    case browser = "Browser Privacy", emailCleanup = "Email Cleanup", mail = "Mail Attachments", models = "AI Models", cloud = "Cloud Storage"
+    case browser = "Browser Privacy", browserCare = "Browser Care", emailCleanup = "Email Cleanup", mail = "Mail Attachments", models = "AI Models", cloud = "Cloud Storage"
     case automation = "Automation", developer = "Developer", search = "Find Files"
     case activity = "Activity", assistant = "Assistant"
     var id: String { rawValue }
@@ -23,6 +23,7 @@ enum Tool: String, CaseIterable, Identifiable {
         case .performance: "gauge.with.dots.needle.67percent"
         case .protection: "shield.lefthalf.filled"
         case .browser: "globe"
+        case .browserCare: "macwindow.on.rectangle"
         case .emailCleanup: "envelope.open.fill"
         case .mail: "envelope.fill"
         case .models: "cpu"
@@ -57,6 +58,7 @@ struct ToolPane: View {
             SpaceMapPane(model: model)
         case .browser: LibraryReviewPane(kind: "browser")
         case .cloud: LibraryReviewPane(kind: "cloud")
+        case .browserCare: BrowserCarePane(model: .shared)
         case .emailCleanup: EmailCleanupPane(model: .shared)
         case .mail: LibraryReviewPane(kind: "mail")
         case .models: LibraryReviewPane(kind: "models")

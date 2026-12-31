@@ -278,7 +278,7 @@ enum BrowserCareRowItem: Identifiable, Sendable {
     @Published var filter = Filter.all { didSet { if filter != oldValue { arrange() } } }
     @Published var sort = Sort.window { didSet { if sort != oldValue { arrange() } } }
     /// Tab id to the address it had when ticked.
-    @Published private(set) var selection: [Int: String] = [:]
+    @Published private(set) var selection: [Int: String] = [:] { didSet { spares.formIntersection(selection.keys) } }
     @Published private(set) var question: BrowserCareQuestion?
     @Published private(set) var setupQuestion: BrowserCareSetupQuestion?
     @Published private(set) var outcome: BrowserCareOutcomeSummary?
@@ -301,6 +301,8 @@ enum BrowserCareRowItem: Identifiable, Sendable {
     private var generation = 0
     private var watch: Task<Void, Never>?
     private var visibleIDs: Set<Int> = []
+    /// Ticked only by "Select duplicates", so the tick holds as long as another copy is kept.
+    private var spares: Set<Int> = []
     private(set) var filterCounts: [Filter: Int] = [:]
     private(set) var windowCount = 0
 
@@ -442,12 +444,20 @@ enum BrowserCareRowItem: Identifiable, Sendable {
 
     private func take(_ list: BrowserCareTabList) {
         let found = BrowserCareEntry.list(list.tabs, now: now())
-        let addresses = Dictionary(found.map { ($0.id, $0.tab.url) }, uniquingKeysWith: { a, _ in a })
-        selection = selection.filter { addresses[$0.key] == $0.value }
+        // A cut address does not say whether the tab still shows the same page.
+        let addresses = Dictionary(found.filter { !$0.tab.addressIsCut }.map { ($0.id, $0.tab.url) },
+                                   uniquingKeysWith: { a, _ in a })
+        let lost = lostSpares(in: found)
+        selection = selection.filter { addresses[$0.key] == $0.value && !lost.contains($0.key) }
         entries = found
         truncated = list.truncated
         question = nil
         arrange()
+    }
+
+    /// Spare copies that are no longer spare: the other copy is gone, or this one is now the kept one.
+    private func lostSpares(in found: [BrowserCareEntry]) -> Set<Int> {
+        spares.subtracting(found.filter { $0.duplicate && !$0.kept }.map(\.id))
     }
 
     private func arrange() {
@@ -514,24 +524,34 @@ enum BrowserCareRowItem: Identifiable, Sendable {
 
     func select(_ id: Int, _ on: Bool) {
         guard choosable, let entry = entries?.first(where: { $0.id == id }) else { return }
+        spares.remove(id)
         selection[id] = on ? entry.tab.url : nil
     }
 
     /// Ticks the spare copies in the list below and unticks the copy that is kept.
     func selectDuplicates() {
         guard choosable else { return }
-        var next = selection
+        var next = selection, added: Set<Int> = []
         for entry in visible where entry.duplicate {
-            if entry.kept { next[entry.id] = nil } else if !entry.protected { next[entry.id] = entry.tab.url }
+            if entry.kept {
+                next[entry.id] = nil
+            } else if !entry.protected, next[entry.id] == nil {
+                next[entry.id] = entry.tab.url
+                added.insert(entry.id)
+            }
         }
         selection = next
+        spares.formUnion(added)
         announce(selectionSummary)
     }
 
     func selectUnused() {
         guard choosable else { return }
         var next = selection
-        for entry in visible where entry.unused && !entry.protected { next[entry.id] = entry.tab.url }
+        for entry in visible where entry.unused && !entry.protected {
+            next[entry.id] = entry.tab.url
+            spares.remove(entry.id)
+        }
         selection = next
         announce(selectionSummary)
     }
@@ -583,6 +603,17 @@ enum BrowserCareRowItem: Identifiable, Sendable {
         var fresh: BrowserCareTabList?
         var ran = true
         do {
+            if asked.kind == .close, !spares.isEmpty {
+                // The list may be old, and a spare copy may be the last one by now.
+                guard let list = try? await engine.list(), number == generation else { throw BrowserCareError.notConnected }
+                if !lostSpares(in: BrowserCareEntry.list(list.tabs, now: now())).isEmpty {
+                    activity = nil
+                    take(list)
+                    note = "Chrome changed since the list was read, and at least one selected tab may be the last copy of its page. So nothing was closed. The list is up to date again."
+                    announce(note!)
+                    return
+                }
+            }
             let action = asked.kind == .close ? try await engine.close(asked.targets)
                 : try await engine.suspend(asked.targets)
             for result in action.results { summary.counts[result.outcome, default: 0] += 1 }
@@ -742,7 +773,7 @@ final class BrowserCareWindowView: NSView {
         }
         center.addObserver(self, selector: #selector(gone), name: NSApplication.didHideNotification, object: nil)
         center.addObserver(self, selector: #selector(look), name: NSApplication.didUnhideNotification, object: nil)
-        if window.isMiniaturized || NSApp?.isHidden == true { gone() } else { change(true) }
+        look()
     }
 
     @objc private func gone() { change(false) }
@@ -763,7 +794,8 @@ struct BrowserCarePane: View {
 
     var body: some View {
         // Each state has its own scroll view, so a question always starts at the top.
-        Group {
+        // One container around all of them, so changing the state is never the page appearing or leaving.
+        ZStack(alignment: .topLeading) {
             if model.activity == .closing || model.activity == .suspending {
                 page { title; working }
             } else if let question = model.question {

@@ -445,7 +445,13 @@ func connect(_ engine: BrowserCareEngine, _ host: URL, _ folder: URL, line: UInt
 
         // The page closes while a close is waiting.
         var chrome = connect(engine, host, folder)
-        let pending = Task { try await engine.close([BrowserCareTarget(tab: 1, url: "u")]) }
+        let pending = Task {
+            while true {
+                do { return try await engine.close([BrowserCareTarget(tab: 1, url: "u")]) }
+                // Connected comes before the first list has been read; until then the engine is busy.
+                catch BrowserCareError.busy { try await Task.sleep(for: .milliseconds(5)) }
+            }
+        }
         // The first list is still cached: close drops it and sends at once.
         chrome.command("close")
         engine.stop()

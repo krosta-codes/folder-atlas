@@ -3,6 +3,7 @@ import SwiftUI
 import AppKit
 
 private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
+    func applicationWillTerminate(_ notification: Notification) { BrowserCareEngine.shared.stop() }
     func applicationDidFinishLaunching(_ notification: Notification) {
         if let icon = Bundle.main.url(forResource: "AppIcon", withExtension: "icns").flatMap(NSImage.init(contentsOf:)) {
             NSApp.applicationIconImage = icon
@@ -184,6 +185,7 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
     var blocksInstall: Bool {
         busy || Sentinel.shared.running != nil || BrewUpdatesModel.shared.running || StartupModel.shared.running != nil
             || BrowserCleaningModel.shared.running || EmailCleanupModel.shared.running
+            || BrowserCarePageModel.shared.running
     }
     @Published var query = ""
     @Published var untouchedOnly = false
