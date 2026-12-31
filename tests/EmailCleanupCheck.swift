@@ -170,10 +170,51 @@ func sample() -> MailScan {
         await unsubscribing()
         verdicts()
         await selecting()
+        await accounts()
         await moving()
         await large()
         try await pictures()
         print("PASS email cleanup page: reading on request, states, unsubscribe rules, confirmation, move results, pictures")
+    }
+
+    @MainActor static func accounts() async {
+        let home = "99999999-2222-3333-4444-555555555555"
+        func at(_ folder: String, _ message: MailMessage) -> MailMessage {
+            var copy = message
+            copy.account = folder
+            return copy
+        }
+        var scan = MailScan()
+        scan.senders = [
+            sender("both@example.com", "Both", (1...4).map { message($0) } + [at(home, message(5)), at(home, message(6, mailbox: ["Trash"]))]),
+            sender("home@example.com", "Only Home", [at(home, message(7))]),
+        ]
+        scan.accounts = [account: "Work", home: "Home"]
+        scan.skipped = [.notListed: 638, .malformed: 1]
+        let rig = Rig(scan), model = await rig.listed()
+        let row = model.senders.first { $0.address == "both@example.com" }!
+        expect(model.accountText(row.accounts) == "4 in Work, 1 in Home", model.accountText(row.accounts) ?? "nil")
+        model.filter = "home"
+        expect(model.visible.count == 2, "filter by account")
+        model.filter = "work"
+        expect(model.visible.map(\.address) == ["both@example.com"], "filter by the other account")
+        model.filter = ""
+        model.select("both@example.com", true)
+        model.select("home@example.com", true)
+        model.askMove()
+        expect(model.pendingMove?.accounts == "4 in Work, 2 in Home", model.pendingMove?.accounts ?? "nil")
+        model.cancel()
+        expect(EmailCleanupModel.unreadSummary(model.scan!) == "1 file could not be read, 638 old files left out",
+               EmailCleanupModel.unreadSummary(model.scan!) ?? "nil")
+        expect(EmailCleanupModel.unread(model.scan!).contains { $0.contains("no longer lists") }, "left over files explained")
+
+        scan.accounts = [account: "Work"]
+        let unnamed = await Rig(scan).listed()
+        expect(unnamed.accountText(unnamed.senders[0].accounts) == "4 in Work, 1 in an account without a name", "unnamed account")
+        let single = await Rig().listed()
+        single.select("anna@example.com", true)
+        single.askMove()
+        expect(single.accountText(single.senders[0].accounts) == nil && single.pendingMove?.accounts == nil, "one account says nothing")
     }
 
     @MainActor static func reading() async {

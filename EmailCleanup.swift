@@ -22,6 +22,8 @@ struct EmailMail: Sendable {
     var date: Date
     /// Every copy outside Trash. Empty without a Message-ID, because such a mail cannot be moved.
     var copies: [MailMessageRef]
+    /// Folder names of the accounts that hold a copy outside Trash.
+    var accounts: Set<String> = []
 }
 
 struct EmailSender: Identifiable, Sendable {
@@ -29,6 +31,8 @@ struct EmailSender: Identifiable, Sendable {
     var mails: [EmailMail]
     var size: Int64
     var newest: Date
+    /// Mails per account folder, most first. A mail held by two accounts counts in both.
+    var accounts: [(folder: String, count: Int)]
 
     var id: String { sender.address }
     var address: String { sender.address }
@@ -41,6 +45,13 @@ struct EmailSender: Identifiable, Sendable {
         self.mails = mails
         size = mails.reduce(0) { $0 + $1.bytes }
         self.newest = newest
+        accounts = Self.perAccount(mails)
+    }
+
+    static func perAccount(_ mails: some Sequence<EmailMail>) -> [(folder: String, count: Int)] {
+        var counts: [String: Int] = [:]
+        for mail in mails { for account in mail.accounts { counts[account, default: 0] += 1 } }
+        return counts.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
     /// Copies with the same Message-ID are one mail. A mail that is only in Trash is left out.
@@ -56,6 +67,7 @@ struct EmailSender: Identifiable, Sendable {
                 }
                 found[key]!.bytes = max(found[key]!.bytes, message.bytes)
                 found[key]!.date = max(found[key]!.date, message.date)
+                found[key]!.accounts.insert(message.account)
                 if let id = message.messageID {
                     found[key]!.copies.append(MailMessageRef(accountID: message.account, mailbox: message.mailbox,
                                                              number: message.number, messageID: id))
@@ -74,6 +86,8 @@ struct EmailMovePlan: Sendable {
     var withoutID: Int
     var confirmation = MailConfirmation(question: "", detail: "", button: "")
     var mayStartMail = false
+    /// "4 in Work, 1 in Home". Nil with only one account on this Mac.
+    var accounts: String?
 
     var refs: [MailMessageRef] { mails.flatMap(\.copies) }
 }
@@ -203,6 +217,7 @@ struct EmailAsked: Equatable, Sendable {
     private var scanTask: Task<Void, Never>?
     private var readings = 0
     private var visibleAddresses: Set<String> = []
+    private var severalAccounts = false
 
     init(engine: EmailCleanupEngine) {
         self.engine = engine
@@ -232,6 +247,7 @@ struct EmailAsked: Equatable, Sendable {
                 try Task.checkCancellation()
                 scan = found
                 senders = EmailSender.list(found.senders)
+                severalAccounts = Set(senders.flatMap { $0.accounts.map(\.folder) }).count > 1
                 selection = []
                 moveOutcome = nil
                 arrange()
@@ -261,9 +277,11 @@ struct EmailAsked: Equatable, Sendable {
     private func arrange() {
         let query = filter.trimmingCharacters(in: .whitespaces)
         var list = senders
+        let named = Set((scan?.accounts ?? [:]).filter { $0.value.localizedCaseInsensitiveContains(query) }.keys)
         if !query.isEmpty {
             list = list.filter {
                 $0.address.localizedCaseInsensitiveContains(query) || $0.name.localizedCaseInsensitiveContains(query)
+                    || $0.accounts.contains { named.contains($0.folder) }
             }
         }
         switch sort {
@@ -424,7 +442,17 @@ struct EmailAsked: Equatable, Sendable {
         plan.mayStartMail = !running && base.detail.contains("will be opened")
         let from = "From \(Self.some(plan.senders, "sender")), including mails in Archive and other folders. "
         plan.confirmation = MailConfirmation(question: base.question, detail: from + base.detail, button: base.button)
+        let chosen = plan.mails.reduce(into: [String: Int]()) { counts, mail in
+            for account in Set(mail.copies.map(\.accountID)) { counts[account, default: 0] += 1 }
+        }
+        plan.accounts = accountText(chosen.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.map { ($0.key, $0.value) })
         pendingMove = plan
+    }
+
+    /// Nil when all listed mail is in one account, because then it says nothing.
+    func accountText(_ counts: [(folder: String, count: Int)]) -> String? {
+        guard severalAccounts, !counts.isEmpty else { return nil }
+        return counts.map { "\($0.count.formatted()) in \(scan?.accounts[$0.folder] ?? "an account without a name")" }.joined(separator: ", ")
     }
 
     func cancel() {
@@ -504,7 +532,7 @@ struct EmailAsked: Equatable, Sendable {
             .notDownloaded: "not downloaded to this Mac", .unreadable: "could not be opened",
             .malformed: "not a readable mail file", .headerIncomplete: "header lines incomplete",
             .headerTooLong: "header lines unusually long", .noSender: "no usable sender address",
-            .notRegularFile: "not a normal file",
+            .notRegularFile: "not a normal file", .notListed: "left over on this Mac, Mail no longer lists it",
         ]
         return MailSkip.allCases.compactMap { skip in
             guard let text = words[skip], let count = scan.skipped[skip], count > 0 else { return nil }
@@ -513,9 +541,10 @@ struct EmailAsked: Equatable, Sendable {
     }
 
     static func unreadSummary(_ scan: MailScan) -> String? {
-        let files = scan.skipped.filter { $0.key != .ownMail }.values.reduce(0, +)
+        let files = scan.skipped.filter { $0.key != .ownMail && $0.key != .notListed }.values.reduce(0, +)
         var parts: [String] = []
         if files > 0 { parts.append("\(some(files, "file")) could not be read") }
+        if let old = scan.skipped[.notListed], old > 0 { parts.append("\(some(old, "old file")) left out") }
         if scan.foldersSkipped > 0 { parts.append("\(some(scan.foldersSkipped, "folder")) skipped") }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
@@ -714,8 +743,8 @@ struct EmailCleanupPane: View {
     }
 
     private var search: some View {
-        TextField("Filter by name or address", text: $model.filter).textFieldStyle(.roundedBorder)
-            .accessibilityLabel("Filter senders by name or address")
+        TextField("Filter by name, address or account", text: $model.filter).textFieldStyle(.roundedBorder)
+            .accessibilityLabel("Filter senders by name, address or account")
     }
 
     private var order: some View {
@@ -740,6 +769,10 @@ struct EmailCleanupPane: View {
                         .lineLimit(2).truncationMode(.middle).textSelection(.enabled).help(row.address)
                     Text("\(EmailCleanupModel.some(row.count, "mail")), \(row.size.formatted(.byteCount(style: .file))), newest \(row.newest.formatted(date: .abbreviated, time: .omitted))")
                         .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    if let accounts = model.accountText(row.accounts) {
+                        Label(accounts, systemImage: "tray").font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true).accessibilityLabel("Accounts: \(accounts)")
+                    }
                     if row.sender.onlyInJunk {
                         Label("Only in Junk", systemImage: "xmark.bin").font(.callout.weight(.semibold)).foregroundStyle(.orange)
                     }
@@ -816,6 +849,10 @@ struct EmailCleanupPane: View {
                     icon: { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange) }
             }
             heading(plan.confirmation.question)
+            if let accounts = plan.accounts {
+                Label { Text(accounts).font(.headline).fixedSize(horizontal: false, vertical: true) } icon: { Image(systemName: "tray").foregroundStyle(.teal) }
+                    .accessibilityElement(children: .ignore).accessibilityLabel("Accounts: \(accounts)")
+            }
             text(plan.confirmation.detail)
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(addresses.prefix(6), id: \.self) { Text($0).lineLimit(3).truncationMode(.middle).help($0) }

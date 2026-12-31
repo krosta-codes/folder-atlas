@@ -93,7 +93,7 @@ None needed. Settings shows "On this Mac", and the app keeps its settings for yo
 | App update lookups | the app's own publisher, only when you ask | do not run it |
 | Browser cookies and history | site names and counts are read on your Mac when you press Show sites, never cookie names, values, addresses or titles. Backups stay in `~/Library/Application Support/Folder Atlas/Browser Backups` for 7 days | do not press it; delete the folder |
 | Browser tabs | titles and addresses go from the extension to the app on your Mac while the Browser Care page is open and you clicked the button in the browser. They stay in memory | do not add the extension |
-| Mail senders | sender names, addresses, dates and sizes are read from the header lines of downloaded mail on your Mac when you press List senders, and stay in memory | do not press it |
+| Mail senders | sender names, addresses, dates and sizes are read from the header lines of downloaded mail on your Mac when you press List senders, along with the names of your mail accounts and which mails Apple Mail still lists. They stay in memory | do not press it |
 | Unsubscribe requests | one request to the server named in the question, or a page or mail that you open yourself. It tells the sender that your address is in use | do not press it |
 | Homebrew app list | read on your Mac; Refresh list contacts GitHub and Homebrew's servers, an update downloads from the app's vendor | do not press them |
 | Update logs and startup changes | stay on your Mac, in `~/Library/Logs/Folder Atlas` and the app's settings | delete the logs |

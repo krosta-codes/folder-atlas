@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import SQLite3
 
 // Lists who sent the mail that Apple Mail keeps on this Mac.
 // Only header blocks are read. Subjects and recipients are never decoded, bodies are never kept.
@@ -95,6 +96,8 @@ enum MailSkip: String, CaseIterable, Sendable {
     case notRegularFile, unreadable, notDownloaded, malformed, headerIncomplete, headerTooLong, noSender
     /// Sent mail, drafts, outbox, and copies of them elsewhere.
     case ownMail
+    /// The file is still here, but Mail's own index has no such mail any more. Mail could not move it.
+    case notListed
 }
 
 struct MailScan: Equatable, Sendable {
@@ -105,6 +108,8 @@ struct MailScan: Equatable, Sendable {
     var skipped: [MailSkip: Int] = [:]
     /// Folders that could not be opened or are links. Their mail is missing.
     var foldersSkipped = 0
+    /// Account folder name to the name Mail shows. An account without a known name is missing.
+    var accounts: [String: String] = [:]
 
     static let coverageNote = "Only mail that Apple Mail has downloaded to this Mac is listed."
 }
@@ -122,14 +127,16 @@ enum MailSenders {
 #if HEALTH_TEST
     /// Test builds never reach real mail.
     static let liveRoot = URL(fileURLWithPath: "/nonexistent/Mail")
+    static let liveAccounts = URL(fileURLWithPath: "/nonexistent/Accounts")
 #else
+    static let liveAccounts = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Accounts/Accounts4.sqlite")
     static let liveRoot = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Mail")
 #endif
 
     /// Runs once, off the main thread, and stops when the calling task is cancelled.
-    static func scan(root: URL = liveRoot,
+    static func scan(root: URL = liveRoot, accounts: URL = liveAccounts,
                      progress: @escaping @Sendable (MailScanProgress) -> Void = { _ in }) async throws -> MailScan {
-        let task = Task.detached(priority: .utility) { try await run(root: root, progress: progress) }
+        let task = Task.detached(priority: .utility) { try await run(root: root, accounts: accounts, progress: progress) }
         return try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
     }
 
@@ -155,10 +162,10 @@ enum MailSenders {
         var count = 0
     }
 
-    private static func run(root: URL, progress: @escaping @Sendable (MailScanProgress) -> Void) async throws -> MailScan {
+    private static func run(root: URL, accounts: URL, progress: @escaping @Sendable (MailScanProgress) -> Void) async throws -> MailScan {
         var result = MailScan()
         var folders: [Folder] = []
-        try walk(root: root, result: &result, folders: &folders)
+        let version = try walk(root: root, result: &result, folders: &folders)
 
         var pieces: [Folder] = []
         for folder in folders {
@@ -194,12 +201,21 @@ enum MailSenders {
         }
         try Task.checkCancellation()
 
+        // Read after the files, so mail that arrived meanwhile is in it.
+        var listed = version.flatMap { MailListing.numbers(URL(fileURLWithPath: $0 + "/MailData/Envelope Index")) }
+        // An index that knows hardly any of the files is one this version does not understand. Then every file counts.
+        let known = all.records.count { listed?[$0.message.account]?.contains($0.message.number) == true }
+        if known * 2 < all.records.count { listed = nil }
+        result.accounts = MailListing.accountNames(accounts, for: Set(all.records.map(\.message.account)))
+
         result.skipped = all.skipped
         var grouped: [String: [Record]] = [:]
         for record in all.records {
             // All Mail style folders hold the person's own mail as well.
             if all.ownAddresses.contains(record.address) || record.message.messageID.map(all.ownIDs.contains) == true {
                 result.skipped[.ownMail, default: 0] += 1
+            } else if let listed, listed[record.message.account]?.contains(record.message.number) != true {
+                result.skipped[.notListed, default: 0] += 1
             } else {
                 grouped[record.address, default: []].append(record)
                 result.filesRead += 1
@@ -243,30 +259,31 @@ enum MailSenders {
 
     // MARK: Folders
 
-    private static func walk(root: URL, result: inout MailScan, folders: inout [Folder]) throws {
+    /// Returns the path of the Mail version folder that was read.
+    private static func walk(root: URL, result: inout MailScan, folders: inout [Folder]) throws -> String? {
         // Links above the Mail folder are the system's or the user's own, links below it are never followed.
         guard let resolved = realpath(root.path, nil) else {
             result.access = errno == EPERM || errno == EACCES ? .noAccess : .noMail
-            return
+            return nil
         }
         let base = String(cString: resolved)
         free(resolved)
         let top = open(base, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard top >= 0 else {
             result.access = errno == ENOENT || errno == ENOTDIR ? .noMail : .noAccess
-            return
+            return nil
         }
         defer { close(top) }
-        guard let versions = entries(top) else { result.access = .noAccess; return }
+        guard let versions = entries(top) else { result.access = .noAccess; return nil }
         let version = versions.compactMap { entry -> (Int, String)? in
             guard entry.kind == S_IFDIR, entry.name.hasPrefix("V"), let number = Int(entry.name.dropFirst()) else { return nil }
             return (number, entry.name)
         }.max { $0.0 < $1.0 }
-        guard let version else { result.access = .noMail; return }
+        guard let version else { result.access = .noMail; return nil }
         let current = openat(top, version.1, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-        guard current >= 0 else { result.access = .noAccess; return }
+        guard current >= 0 else { result.access = .noAccess; return nil }
         defer { close(current) }
-        guard let accounts = entries(current) else { result.access = .noAccess; return }
+        guard let accounts = entries(current) else { result.access = .noAccess; return nil }
 
         var skipped = 0
         func child(_ parent: Int32, _ name: String, _ body: (Int32) throws -> Void) rethrows {
@@ -327,6 +344,7 @@ enum MailSenders {
             }
         }
         result.foldersSkipped = skipped
+        return "\(base)/\(version.1)"
     }
 
     private static func entries(_ descriptor: Int32) -> [(name: String, kind: mode_t)]? {
@@ -452,6 +470,70 @@ enum MailSenders {
         var reader = HeaderReader()
         defer { reader.release() }
         return try? reader.header(of: descriptor).get()
+    }
+}
+
+// MARK: - Mail's own index and account names
+
+/// Two read-only looks at databases of macOS. Anything unexpected gives nil or nothing, never an error.
+enum MailListing {
+    /// The numbers of all mails Mail lists, by account folder. Nil when the index cannot be read as expected.
+    static func numbers(_ file: URL) -> [String: Set<Int>]? {
+        var found: [String: Set<Int>] = [:]
+        let whole = rows(file, "SELECT m.ROWID, b.url FROM messages m JOIN mailboxes b ON b.ROWID = m.mailbox", []) { row in
+            // "imap://<account folder>/<mailbox>"
+            guard let url = text(row, 1), let start = url.range(of: "://") else { return }
+            let account = String(url[start.upperBound...].prefix { $0 != "/" })
+            found[account, default: []].insert(Int(sqlite3_column_int64(row, 0)))
+        }
+        return whole && !found.isEmpty ? found : nil
+    }
+
+    /// The name Mail shows. Some accounts keep it in the entry they belong to. Equal names get the user name added.
+    static func accountNames(_ file: URL, for folders: Set<String>) -> [String: String] {
+        var names: [String: (name: String, user: String?)] = [:]
+        for folder in folders {
+            _ = rows(file, """
+                SELECT a.ZACCOUNTDESCRIPTION, a.ZUSERNAME, p.ZACCOUNTDESCRIPTION, p.ZUSERNAME
+                FROM ZACCOUNT a LEFT JOIN ZACCOUNT p ON a.ZPARENTACCOUNT = p.Z_PK WHERE a.ZIDENTIFIER = ?
+                """, [folder]) { row in
+                let user = text(row, 1) ?? text(row, 3)
+                if let name = text(row, 0) ?? text(row, 2) ?? user { names[folder] = (name, user) }
+            }
+        }
+        let twice = Dictionary(grouping: names.values, by: \.name).filter { $0.value.count > 1 }
+        return names.mapValues { entry in
+            guard twice[entry.name] != nil, let user = entry.user, user != entry.name else { return entry.name }
+            return "\(entry.name) (\(user))"
+        }
+    }
+
+    private static func text(_ row: OpaquePointer?, _ column: Int32) -> String? {
+        guard let raw = sqlite3_column_text(row, column) else { return nil }
+        let value = String(cString: raw).filter { !$0.isNewline }.trimmingCharacters(in: .whitespaces)
+        return value.isEmpty ? nil : String(value.prefix(200))
+    }
+
+    /// True when every row was read.
+    private static func rows(_ file: URL, _ sql: String, _ values: [String], _ body: (OpaquePointer?) -> Void) -> Bool {
+        var handle: OpaquePointer?, statement: OpaquePointer?
+        defer {
+            sqlite3_finalize(statement)
+            sqlite3_close(handle)
+        }
+        guard sqlite3_open_v2(file.path, &handle, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return false }
+        sqlite3_busy_timeout(handle, 1000)
+        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else { return false }
+        for (index, value) in values.enumerated() {
+            sqlite3_bind_text(statement, Int32(index + 1), value, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        }
+        while true {
+            switch sqlite3_step(statement) {
+            case SQLITE_ROW: body(statement)
+            case SQLITE_DONE: return true
+            default: return false
+            }
+        }
     }
 }
 

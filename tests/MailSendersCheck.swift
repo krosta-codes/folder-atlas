@@ -1,6 +1,7 @@
 // sources: MailSenders.swift
 import Darwin
 import Foundation
+import SQLite3
 
 #if !HEALTH_TEST
 #error("Build with -D HEALTH_TEST, so a scan cannot reach real mail")
@@ -344,14 +345,71 @@ func speedChecks() async throws {
     expect(steady.all.count == 1, "stops after cancellation")
 }
 
+/// Invented databases with only the columns that are read.
+func database(_ file: URL, _ sql: String) {
+    var handle: OpaquePointer?
+    try? fm.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    expect(sqlite3_open(file.path, &handle) == SQLITE_OK && sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK, "fixture database")
+    sqlite3_close(handle)
+}
+
+func indexChecks() async throws {
+    let root = base.appendingPathComponent("Indexed"), other = "22222222-2222-3333-4444-555555555555"
+    let inbox = messages(root, "INBOX")
+    let second = root.appendingPathComponent("V10/\(other)/INBOX.mbox/\(store)/Data/Messages")
+    for n in 1...5 { put(inbox, "\(n).emlx", emlx(Data("From: a@a.example\nMessage-ID: <i\(n)>\n\n".utf8))) }
+    put(second, "6.emlx", emlx(Data("From: a@a.example\nMessage-ID: <i6>\n\n".utf8)))
+    put(second, "3.emlx", emlx(Data("From: a@a.example\nMessage-ID: <i3b>\n\n".utf8)))
+    let index = root.appendingPathComponent("V10/MailData/Envelope Index")
+    func numbers(_ scan: MailScan) -> [Int] { scan.senders.flatMap(\.messages).map(\.number).sorted() }
+
+    var scan = try await MailSenders.scan(root: root)
+    expect(numbers(scan) == [1, 2, 3, 3, 4, 5, 6] && scan.skipped.isEmpty && scan.accounts.isEmpty, "without an index every file counts")
+
+    // 4 and 5 are left over. 3 is listed, but only for the first account.
+    database(index, """
+        CREATE TABLE mailboxes (url TEXT); CREATE TABLE messages (mailbox INTEGER);
+        INSERT INTO mailboxes VALUES ('imap://\(account)/INBOX'), ('ews://\(other)/Inbox');
+        INSERT INTO messages (ROWID, mailbox) VALUES (1, 1), (2, 1), (3, 1), (6, 2), (99, 1);
+        """)
+    let before = try Data(contentsOf: index)
+    scan = try await MailSenders.scan(root: root)
+    expect(numbers(scan) == [1, 2, 3, 6] && scan.skipped == [.notListed: 3] && scan.filesRead == 4, "left over: \(numbers(scan)) \(scan.skipped)")
+    expect(scan.senders[0].messageCount == 4, "left over files are not counted")
+    expect(try Data(contentsOf: index) == before, "the index was changed")
+
+    // An index that fits hardly any file, another layout, or no database at all: nothing is left out.
+    for broken in ["DELETE FROM messages WHERE ROWID < 90", "DROP TABLE mailboxes"] {
+        database(index, broken)
+        scan = try await MailSenders.scan(root: root)
+        expect(numbers(scan).count == 7 && scan.skipped.isEmpty, "trusted a strange index after \(broken)")
+    }
+    try Data("not a database".utf8).write(to: index)
+    scan = try await MailSenders.scan(root: root)
+    expect(numbers(scan).count == 7, "trusted a broken index")
+
+    let accounts = base.appendingPathComponent("accounts.sqlite")
+    database(accounts, """
+        CREATE TABLE ZACCOUNT (Z_PK INTEGER, ZPARENTACCOUNT INTEGER, ZIDENTIFIER TEXT, ZACCOUNTDESCRIPTION TEXT, ZUSERNAME TEXT);
+        INSERT INTO ZACCOUNT VALUES (1, NULL, '\(account)', 'Work', 'me@work.example'), (2, NULL, 'parent', 'Home', 'me@home.example'),
+            (3, 2, '\(other)', NULL, NULL), (4, NULL, 'unused', 'Unused', NULL);
+        """)
+    scan = try await MailSenders.scan(root: root, accounts: accounts)
+    expect(scan.accounts == [account: "Work", other: "Home"], "names \(scan.accounts)")
+    database(accounts, "UPDATE ZACCOUNT SET ZACCOUNTDESCRIPTION = 'Work' WHERE Z_PK = 2")
+    scan = try await MailSenders.scan(root: root, accounts: accounts)
+    expect(scan.accounts == [account: "Work (me@work.example)", other: "Work (me@home.example)"], "equal names \(scan.accounts)")
+}
+
 @main struct MailSendersCheck {
     static func main() async throws {
         defer { try? fm.removeItem(at: base) }
         parserChecks()
         borderChecks()
         try await treeChecks()
+        try await indexChecks()
         try await accessChecks()
         try await speedChecks()
-        print("PASS mail senders: header-only reading, sender grouping, unsubscribe targets, access and cancellation")
+        print("PASS mail senders: header-only reading, sender grouping, unsubscribe targets, Mail's own index, account names, access and cancellation")
     }
 }
