@@ -15,7 +15,12 @@ struct Entry: Identifiable, Sendable {
     let folder: Bool
     var bytes: Int64 = 0
     var allocated: Int64 = 0
+    /// Seconds since 1970 from the scan's stat. 0 means unknown.
+    var modified = 0
+    var accessed = 0
     var id: URL { url }
+    /// The later of the two dates, which the age filter judges by.
+    var lastTouch: (opened: Bool, seconds: Int) { (accessed > modified, max(accessed, modified)) }
 }
 
 struct ScanProgress: Sendable {
@@ -100,6 +105,8 @@ struct Report: Sendable {
     var hardLinks = 0
     var unknownAllocated = 0
     var largest: [Entry] = []
+    /// The largest files neither modified nor opened for a year. Kept apart: most are too small for `largest`.
+    var untouched: [Entry] = []
     var total: Int64 { rows.reduce(0) { $0 + $1.bytes } }
     var allocated: Int64 { rows.reduce(0) { $0 + $1.allocated } }
 }
@@ -111,6 +118,15 @@ private struct FileIdentity: Hashable {
 
 private func precedes(_ a: Entry, _ b: Entry) -> Bool {
     a.bytes == b.bytes ? a.url.path < b.url.path : a.bytes > b.bytes
+}
+
+private func keepLargest(_ file: Entry, in list: inout [Entry]) {
+    if list.count == 100, let last = list.last {
+        if !precedes(file, last) { return }
+        list.removeLast()
+    }
+    let position = list.firstIndex { precedes(file, $0) } ?? list.count
+    list.insert(file, at: position)
 }
 
 // Open each directory relative to its parent without following replacement links.
@@ -136,7 +152,8 @@ struct DirectoryScope {
 
 func measure(_ root: URL, systemScan: Bool = false, indexFrom: Int64? = nil,
              progress: ((ScanProgress) -> Void)? = nil, include: ((URL) -> Bool)? = nil,
-             visitFile: ((URL, stat) throws -> Void)? = nil, didMeasure: ((Int) -> Void)? = nil) throws -> Report {
+             visitFile: ((URL, stat) throws -> Void)? = nil, didMeasure: ((Int) -> Void)? = nil,
+             now: Date = Date()) throws -> Report {
     var scope = DirectoryScope()
     try Task.checkCancellation()
     guard root.isFileURL else { throw CocoaError(.fileReadUnsupportedScheme) }
@@ -152,6 +169,7 @@ func measure(_ root: URL, systemScan: Bool = false, indexFrom: Int64? = nil,
         progress(live)
     }
     var linked = Set<FileIdentity>()
+    let yearAgo = Int(now.timeIntervalSince1970) - 365 * 86_400
 
     var folders = FolderIndex(root: root)
 
@@ -227,7 +245,10 @@ func measure(_ root: URL, systemScan: Bool = false, indexFrom: Int64? = nil,
                 continue
             }
             let index = rowIndex ?? report.rows.count
-            if rowIndex == nil { report.rows.append(Entry(url: child, folder: folder)) }
+            if rowIndex == nil {
+                report.rows.append(Entry(url: child, folder: folder, modified: folder ? 0 : info.st_mtimespec.tv_sec,
+                                         accessed: folder ? 0 : info.st_atimespec.tv_sec))
+            }
             if folder {
                 guard let next = try? openDirectory(fd, name) else {
                     report.unreadable += 1
@@ -266,13 +287,13 @@ func measure(_ root: URL, systemScan: Bool = false, indexFrom: Int64? = nil,
             if live.files == 1 || live.files % 64 == 0 { publish(url) }
             try visitFile?(child, info)
             didMeasure?(report.files)
-            let file = Entry(url: child, folder: false, bytes: bytes, allocated: allocated)
-            if report.largest.count == 100, let last = report.largest.last {
-                if !precedes(file, last) { continue }
-                report.largest.removeLast()
+            let modified = info.st_mtimespec.tv_sec, accessed = info.st_atimespec.tv_sec
+            let file = Entry(url: child, folder: false, bytes: bytes, allocated: allocated, modified: modified, accessed: accessed)
+            keepLargest(file, in: &report.largest)
+            // A missing or future date is no proof of age.
+            if modified > 0 && accessed > 0 && modified <= yearAgo && accessed <= yearAgo {
+                keepLargest(file, in: &report.untouched)
             }
-            let position = report.largest.firstIndex { precedes(file, $0) } ?? report.largest.count
-            report.largest.insert(file, at: position)
         }
         if let indexFrom, rowIndex == nil || max(sum.bytes, sum.allocated) >= indexFrom {
             folders.nodes[url.path] = FolderNode(sum, children)
