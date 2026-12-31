@@ -130,18 +130,37 @@ import AppKit
         }
         precondition(allowed { _ in })
         precondition(allowed { $0.bundleID = "com.apple.Sample" })
-        for id in ["com.apple.finder", "com.apple.dock", "com.apple.loginwindow", "com.apple.WindowServer", "test.own", ""] {
+        for id in ["com.apple.finder", "com.apple.dock", "com.apple.loginwindow", "com.apple.WindowServer",
+                   "com.apple.systemuiserver", "com.apple.controlcenter", "com.apple.notificationcenterui",
+                   "com.apple.WindowManager", "com.apple.Spotlight", "test.own", ""] {
             precondition(!allowed { $0.bundleID = id }, "quit allowed for \(id)")
         }
         precondition(!allowed { $0.bundleID = nil })
         precondition(!allowed { $0.bundlePath = nil })
         precondition(!allowed { $0.pid = 77 })
         precondition(!allowed { $0.isRegular = false })
-        for path in ["/System/Applications/Sample.app", "/System/Library/CoreServices/Sample.app", "/usr/libexec/Sample.app"] {
-            precondition(!allowed { $0.bundlePath = path }, "system app allowed")
-            precondition(!allowed { $0.executablePath = path }, "system executable allowed")
+
+        func at(_ bundle: String, executable: String? = nil) -> Bool {
+            allowed {
+                $0.bundlePath = bundle
+                $0.executablePath = executable ?? bundle + "/Contents/MacOS/Sample"
+            }
         }
-        precondition(!allowed { $0.bundlePath = "/Applications/../System/Applications/Sample.app" })
+        for path in ["/System/Applications/Sample.app", "/System/Applications/Utilities/Sample.app",
+                     "/System/Volumes/Preboot/Cryptexes/App/System/Applications/Sample.app"] {
+            precondition(at(path), "ordinary Apple app refused")
+            precondition(!at(path, executable: "/System/Library/Sample"), "foreign executable allowed")
+            precondition(!at(path, executable: path + "/../Other.app/Contents/MacOS/Other"))
+            precondition(!allowed { $0.bundlePath = path; $0.executablePath = nil })
+        }
+        for path in ["/System/Library/CoreServices/Sample.app", "/System/Sample.app", "/usr/libexec/Sample.app",
+                     "/System/Applications/../Library/CoreServices/Sample.app",
+                     "/Applications/../System/Library/Sample.app",
+                     "/System/Volumes/Preboot/Cryptexes/OS/System/Library/Sample.app"] {
+            precondition(!at(path), "system app allowed")
+        }
+        precondition(!allowed { $0.executablePath = "/System/Library/Sample" }, "system executable allowed")
+        precondition(!allowed { $0.executablePath = "/usr/libexec/Sample" }, "usr executable allowed")
 
         func quit(_ app: FakeApp?, _ target: QuitTarget? = nil) async -> QuitResult {
             await AppQuit.quit(target ?? AppQuit.target(FakeApp()), limit: .milliseconds(50)) { _ in app }

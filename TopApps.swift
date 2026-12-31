@@ -195,18 +195,26 @@ enum QuitResult: Equatable, Sendable {
 
 enum AppQuit {
     static let protectedIDs: Set<String> = ["com.apple.finder", "com.apple.dock", "com.apple.loginwindow",
-                                            "com.apple.windowserver"]
+                                            "com.apple.windowserver", "com.apple.systemuiserver",
+                                            "com.apple.controlcenter", "com.apple.notificationcenterui",
+                                            "com.apple.windowmanager", "com.apple.spotlight"]
+    /// Where the ordinary apps that ship with macOS live.
+    private static let systemAppFolders = ["/system/applications/",
+                                           "/system/volumes/preboot/cryptexes/app/system/applications/"]
 
     static func canQuit(_ target: QuitTarget, ownPID: pid_t = getpid(),
                         ownBundleID: String? = Bundle.main.bundleIdentifier) -> Bool {
         guard target.isRegular, target.pid > 1, target.pid != ownPID,
               let id = target.bundleID, !id.isEmpty, id != ownBundleID, !protectedIDs.contains(id.lowercased()),
               let bundle = target.bundlePath else { return false }
-        // Covers every Apple app that is part of the system, whatever its bundle ID.
-        return ![bundle, target.executablePath].compactMap { $0 }.contains { path in
-            let clean = (path as NSString).standardizingPath.lowercased()
-            return clean.hasPrefix("/system/") || clean.hasPrefix("/usr/")
-        }
+        func clean(_ path: String) -> String { (path as NSString).standardizingPath.lowercased() }
+        let app = clean(bundle)
+        let executable = target.executablePath.map(clean)
+        if [app, executable].compactMap({ $0 }).contains(where: { $0.hasPrefix("/usr/") }) { return false }
+        guard app.hasPrefix("/system/") || executable?.hasPrefix("/system/") == true else { return true }
+        // Of everything under /System only those apps, running their own executable.
+        return app.hasSuffix(".app") && systemAppFolders.contains(where: app.hasPrefix)
+            && executable?.hasPrefix(app + "/") == true
     }
 
     @MainActor static func target(_ app: QuittableApp) -> QuitTarget {
