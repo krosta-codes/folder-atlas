@@ -238,7 +238,7 @@ private func lookupRelease(_ item: AtlasApplication) async -> String {
     } catch { return "Feed unavailable" }
 }
 
-@MainActor private final class AtlasAppsModel: ObservableObject {
+@MainActor final class AtlasAppsModel: ObservableObject {
     @Published var apps: [AtlasApplication] = []
     @Published var leftovers: [URL] = []
     @Published var status = ""
@@ -247,15 +247,41 @@ private func lookupRelease(_ item: AtlasApplication) async -> String {
     @Published var loading = false
     @Published var checks: [URL: String] = [:]
     @Published var progress = ""
+    @Published var age = LastUsedFilter.all
+    @Published private(set) var lastUsed: [URL: Date] = [:]
+    private var loadedAt = Date()
     var batch: Task<Void, Never>?
-    let home = FileManager.default.homeDirectoryForCurrentUser
-    var writableRoots: [URL] { [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")] }
+    let home: URL
+    let writableRoots: [URL]
+    private let systemRoots: [URL]
+    private let readLastUsed: @Sendable (URL, Date) -> Date?
+
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser,
+         writableRoots: [URL]? = nil,
+         systemRoots: [URL] = [URL(fileURLWithPath: "/System/Applications")],
+         readLastUsed: @escaping @Sendable (URL, Date) -> Date? = { LastUsed.read($0, now: $1) }) {
+        self.home = home
+        self.writableRoots = writableRoots ?? [URL(fileURLWithPath: "/Applications"), home.appendingPathComponent("Applications")]
+        self.systemRoots = systemRoots
+        self.readLastUsed = readLastUsed
+    }
+
+    /// The age filter belongs to the Installed section; it never narrows an update check.
+    var listed: [AtlasApplication] {
+        apps.filter { item in
+            (tab == 0 || item.feed != nil) &&
+            (filter.isEmpty || item.name.localizedCaseInsensitiveContains(filter)) &&
+            (tab != 0 || age.includes(lastUsed[item.url], now: loadedAt))
+        }
+    }
 
     func reload() {
         guard !loading, batch == nil else { return }
         loading = true
         checks = [:]
-        let roots = writableRoots + [URL(fileURLWithPath: "/System/Applications")]
+        let roots = writableRoots + systemRoots
+        let readLastUsed = readLastUsed
+        let now = Date()
         let locations = ["Library/Caches", "Library/Logs"].map { home.appendingPathComponent($0) }
         Task {
             let result = await Task.detached(priority: .userInitiated) {
@@ -266,10 +292,14 @@ private func lookupRelease(_ item: AtlasApplication) async -> String {
                     let entries = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
                     return (entries ?? []).compactMap(AtlasApplication.info)
                 }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-                return (found, AtlasApplication.residues(locations, installed: Set(found.map(\.bundle))))
+                var dates: [URL: Date] = [:]
+                for app in found { dates[app.url] = readLastUsed(app.url, now) }
+                return (found, AtlasApplication.residues(locations, installed: Set(found.map(\.bundle))), dates)
             }.value
             apps = result.0
             leftovers = result.1
+            lastUsed = result.2
+            loadedAt = now
             loading = false
         }
     }
@@ -364,6 +394,9 @@ private func lookupRelease(_ item: AtlasApplication) async -> String {
 struct ApplicationsPane: View {
     @StateObject private var model = AtlasAppsModel()
 
+    init() {}
+    init(model: AtlasAppsModel) { _model = StateObject(wrappedValue: model) }
+
     private func reveal(_ url: URL) -> some View {
         Button { NSWorkspace.shared.activateFileViewerSelecting([url]) } label: {
             Image(systemName: "magnifyingglass")
@@ -379,6 +412,10 @@ struct ApplicationsPane: View {
                     .font(.caption).foregroundStyle(.secondary).truncationMode(.middle)
             }.lineLimit(1)
             Spacer()
+            if model.tab == 0 {
+                Text(LastUsed.label(model.lastUsed[item.url]))
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+            }
             if model.tab == 1 {
                 if let state = model.checks[item.url] { Text(state).font(.caption).foregroundStyle(.mint) }
                 Button("Check") { model.check([item]) }.disabled(!model.progress.isEmpty)
@@ -390,13 +427,6 @@ struct ApplicationsPane: View {
             }
         }
         .padding(12).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private var filtered: [AtlasApplication] {
-        model.apps.filter { item in
-            (model.tab == 0 || item.feed != nil) &&
-            (model.filter.isEmpty || item.name.localizedCaseInsensitiveContains(model.filter))
-        }
     }
 
     var body: some View {
@@ -418,7 +448,7 @@ struct ApplicationsPane: View {
                 HStack {
                     Text("Eligible Sparkle feeds. Signature checked before contact. Install updates inside each app.").font(.callout)
                     if model.progress.isEmpty {
-                        Button("Check Listed (\(filtered.count))") { model.check(filtered) }.disabled(filtered.isEmpty || model.loading)
+                        Button("Check Listed (\(model.listed.count))") { model.check(model.listed) }.disabled(model.listed.isEmpty || model.loading)
                     } else {
                         Text(model.progress)
                         Button("Stop") { model.batch?.cancel() }
@@ -431,7 +461,17 @@ struct ApplicationsPane: View {
             } else {
                 Text("Caches and logs without a matching app in this inventory. They may still be in use. Inspect in Finder.")
             }
-            TextField("Filter names", text: $model.filter).textFieldStyle(.roundedBorder)
+            HStack(spacing: 10) {
+                TextField("Filter names", text: $model.filter).textFieldStyle(.roundedBorder)
+                if model.tab == 0 {
+                    Picker("Last opened", selection: $model.age) {
+                        ForEach(LastUsedFilter.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }.pickerStyle(.menu).fixedSize().studioElement("apps.age", "Last opened filter")
+                }
+            }
+            if model.tab == 0 {
+                Text("macOS does not record a date for every app.").font(.caption).foregroundStyle(.secondary)
+            }
             ScrollView {
                 LazyVStack(spacing: 7) {
                     if model.tab == 2 {
@@ -447,8 +487,12 @@ struct ApplicationsPane: View {
                             }.padding(12).background(.white.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
                         }
                     } else {
-                        let entries = filtered
-                        if entries.isEmpty { Text(model.tab == 1 ? "No matching supported feeds" : "No matching apps").padding() }
+                        let entries = model.listed
+                        if entries.isEmpty && !model.loading {
+                            Text(model.tab == 1 ? "No matching supported feeds" :
+                                    model.age == .all ? "No matching apps" :
+                                    "No apps match the current filters.").padding()
+                        }
                         ForEach(entries) { item in appRow(item) }
                     }
                 }
