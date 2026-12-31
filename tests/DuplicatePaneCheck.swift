@@ -187,7 +187,9 @@ final class FakeTrash: @unchecked Sendable {
             precondition(!state.report!.items.contains { urls.contains($0.url) }, "owner told before the results dropped it")
             gone += urls.map(\.path)
         }
+        precondition(state.moving != nil && !state.isOutdated(without: [d[0].standardizedFileURL]), "another page must not end a running move")
         await wait { state.moving == nil }
+        precondition(state.isOutdated(without: [d[0].standardizedFileURL]) && !state.isOutdated(without: [a[1].standardizedFileURL]))
         precondition(key(state.outcomes.compactMap { $0.destination == nil ? $0.source : nil }) == key([a[0]]))
         precondition(state.outcomes.first { $0.destination == nil }!.failure!.contains("changed since the scan"))
         precondition(Set(gone) == key([a[1], b[0]]) && trash.count == 2 && state.movedCount == 2)

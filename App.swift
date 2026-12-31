@@ -197,7 +197,7 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
         stale = result != nil
         mapStale = atlas != nil
         let gone = Set(urls.map(\.standardizedFileURL))
-        if duplicates.report?.items.contains(where: { gone.contains($0.url.standardizedFileURL) }) == true {
+        if duplicates.isOutdated(without: gone) {
             duplicates = ReviewState()
         }
         if cleanup.moving == nil {

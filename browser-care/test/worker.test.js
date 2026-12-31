@@ -86,6 +86,19 @@ test("a tab that navigates between list and close stays open", async () => {
   assert.deepEqual(acted(chrome), []);
 });
 
+test("a long address is compared in full, not only up to the cut", async () => {
+  const long = "https://example.test/?q=" + "a".repeat(3000);
+  const { chrome, ask } = await connected([tab(1, { url: long + "1" }), tab(2, { url: long + "2" }), tab(3, { url: "https://example.test/" })]);
+  const listed = await ask({ type: "list", id: 1 });
+  chrome.store.set(1, tab(1, { url: long + "changed" }));
+  chrome.store.set(3, tab(3, { url: long + "3" }));
+  const targets = listed.tabs.map((t) => ({ tab: t.tab, url: t.url }));
+  targets[2].url = targets[0].url;
+  const answer = await ask({ type: "close", id: 2, tabs: targets });
+  assert.deepEqual(answer.results.map((r) => r.result), ["changed", "done", "changed"]);
+  assert.deepEqual(acted(chrome), [["remove", 2]]);
+});
+
 test("suspend: active, already discarded, refused, undefined and new ids", async () => {
   const { chrome, ask } = await connected([tab(1, { active: true }), tab(2, { discarded: true }), tab(3), tab(4), tab(5), tab(6)]);
   const discard = chrome.tabs.discard;

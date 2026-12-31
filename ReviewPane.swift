@@ -147,6 +147,12 @@ extension ReviewState {
         }
     }
 
+    /// True when files moved elsewhere are listed here, so the comparison has to start again.
+    /// A running move keeps its results, its Stop button and `busy`: it drops vanished files itself when it ends.
+    func isOutdated(without gone: Set<URL>) -> Bool {
+        moving == nil && report?.items.contains { gone.contains($0.url.standardizedFileURL) } == true
+    }
+
     /// Drops moved and vanished files, and groups that no longer hold two.
     private func forget(_ done: Set<URL>) {
         guard var next = report else { return }

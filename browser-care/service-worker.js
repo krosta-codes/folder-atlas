@@ -1,4 +1,4 @@
-import { PROTOCOL, parse, tabsMessage, sameAddress } from "./protocol.js";
+import { MAX_URL, PROTOCOL, parse, tabsMessage, sameAddress } from "./protocol.js";
 
 const HOST = "local.folderatlas.browsercare";
 
@@ -31,6 +31,8 @@ function connect() {
   port = opened;
   let answered = false;
   let queue = Promise.resolve();
+  // Full addresses of tabs whose address was cut in the last list. Gone with the connection.
+  const long = new Map();
   show("connecting");
 
   opened.onMessage.addListener((message) => {
@@ -46,7 +48,7 @@ function connect() {
       if (!answered) show("connected");
       answered = true;
       queue = queue
-        .then(() => run(opened, request))
+        .then(() => run(opened, request, long))
         .catch(() => send(opened, { type: "error", id: request.id, reason: "failed" }));
     }
   });
@@ -69,15 +71,18 @@ function send(to, message) {
   }
 }
 
-async function run(from, { type, id, tabs }) {
+async function run(from, { type, id, tabs }, long) {
   if (port !== from) return;
   if (type === "list") {
-    send(from, tabsMessage(id, await chrome.tabs.query({})));
+    const open = await chrome.tabs.query({});
+    long.clear();
+    for (const { id: tab, url } of open) if (url?.length > MAX_URL) long.set(tab, url);
+    send(from, tabsMessage(id, open));
     return;
   }
   const results = [];
   for (const { tab, url } of tabs) {
-    const result = await act(from, type, tab, url);
+    const result = await act(from, type, tab, url, long.get(tab));
     if (result === null) return;
     results.push({ tab, result });
   }
@@ -85,7 +90,7 @@ async function run(from, { type, id, tabs }) {
 }
 
 // One attempt for one tab. null: the connection is gone, do nothing more.
-async function act(from, type, id, url) {
+async function act(from, type, id, url, full) {
   if (port !== from) return null;
   let tab;
   try {
@@ -94,7 +99,7 @@ async function act(from, type, id, url) {
     return /no tab with id/i.test(error?.message) ? "missing" : "failed";
   }
   if (port !== from) return null;
-  if (!sameAddress(tab, url)) return "changed";
+  if (!sameAddress(tab, url) || (tab.url?.length > MAX_URL && tab.url !== full)) return "changed";
   try {
     if (type === "close") {
       await chrome.tabs.remove(id);
