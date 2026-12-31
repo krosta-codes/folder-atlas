@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// The Browser Care page. BrowserCare and BrowserCareLink talk to Chrome. The app listens only while
+// The Browser Care page. BrowserCare and BrowserCareLink talk to the browser. The app listens only while
 // this page is on screen, and tab titles and addresses live no longer than that.
 
 struct BrowserCarePageEngine: Sendable {
@@ -11,21 +11,28 @@ struct BrowserCarePageEngine: Sendable {
     var list: @Sendable () async throws -> BrowserCareTabList
     var close: @Sendable ([BrowserCareTarget]) async throws -> BrowserCareAction
     var suspend: @Sendable ([BrowserCareTarget]) async throws -> BrowserCareAction
-    var hostState: @Sendable () -> BrowserCareHostState
-    var install: @Sendable () throws -> BrowserCareHostState
-    var remove: @Sendable () throws -> BrowserCareHostState
-    var usage: @Sendable () async -> ChromeUsage?
+    var hostState: @Sendable (BrowserCareBrowser) -> BrowserCareHostState
+    var install: @Sendable (BrowserCareBrowser) throws -> BrowserCareHostState
+    var remove: @Sendable (BrowserCareBrowser) throws -> BrowserCareHostState
+    var usage: @Sendable (BrowserCareBrowser) async -> BrowserCareUsage?
     var revealExtension: @MainActor @Sendable () -> Bool
     var extensionPresent: @Sendable () -> Bool
     /// Puts the extensions address or the extension folder's path on the clipboard.
     var copy: @MainActor @Sendable (BrowserCareCopy) -> Bool
 }
 
+extension BrowserCareBrowser {
+    /// The one chosen before, else the Mac's default browser, else one that is here.
+    static func first(saved: String?, standard: String?, here: [BrowserCareBrowser]) -> BrowserCareBrowser {
+        saved.flatMap(BrowserCareBrowser.init(rawValue:)) ?? allCases.first { $0.appFile == standard } ?? here.first ?? .chrome
+    }
+}
+
 enum BrowserCareCopy: Equatable, Sendable { case address, folderPath }
 
 enum BrowserCareWords {
     static let extensionsAddress = "chrome://extensions"
-    static let facts = "Private windows never appear. Tab titles and addresses stay in memory only and are dropped when you leave. Chrome gives no memory or CPU per tab, only its total."
+    static let facts = "Private windows never appear. Tab titles and addresses stay in memory only and are dropped when you leave. The browser gives no memory or CPU per tab, only its total."
 
     static func some(_ count: Int, _ word: String) -> String {
         "\(count.formatted()) \(count == 1 ? word : word + "s")"
@@ -59,7 +66,7 @@ enum BrowserCareWords {
 /// One tab with everything the list shows and sorts by.
 struct BrowserCareEntry: Identifiable, Sendable {
     var tab: BrowserCareTab
-    /// 1 for the first window Chrome listed.
+    /// 1 for the first window the browser listed.
     var window: Int
     var title: String
     var address: String
@@ -145,7 +152,7 @@ struct BrowserCareQuestion: Sendable {
         switch kind {
         case .close:
             lines.append("Text typed into a page and not sent can be lost.")
-            lines.append("Chrome reopens closed tabs with Cmd+Shift+T.")
+            lines.append("Cmd+Shift+T in the browser reopens closed tabs.")
             if wholeWindows > 0 {
                 let count = BrowserCareWords.some(wholeWindows, "window")
                 if truncated {
@@ -176,7 +183,7 @@ struct BrowserCareOutcomeSummary: Equatable, Sendable {
     var allDone: Bool { problem == nil && total > 0 && count(.done) == total }
 
     var title: String {
-        if count(.notKnown) > 0 { return "Check in Chrome" }
+        if count(.notKnown) > 0 { return "Check in the browser" }
         if allDone { return "Done" }
         if count(.done) > 0 { return "Partly done" }
         return kind == .close ? "Nothing closed" : "Nothing suspended"
@@ -194,7 +201,7 @@ struct BrowserCareOutcomeSummary: Equatable, Sendable {
             line(.missing, "was already gone.", "were already gone."),
             line(.changed, "now shows another address and was left alone.", "now show another address and were left alone."),
             line(.active, "is active, so it was not suspended.", "are active, so they were not suspended."),
-            line(.failed, "failed: Chrome could not \(verb) it.", "failed: Chrome could not \(verb) them."),
+            line(.failed, "failed: the browser could not \(verb) it.", "failed: the browser could not \(verb) them."),
             line(.notKnown, "got no answer. It may or may not be \(done)", "got no answer. They may or may not be \(done)"),
             line(.notSent, "was not sent, so nothing happened to it.", "were not sent, so nothing happened to them."),
             problem,
@@ -226,13 +233,13 @@ enum BrowserCareRowItem: Identifiable, Sendable {
     }
 
 #if HEALTH_TEST
-    /// Test builds never reach Chrome, a socket or another app.
+    /// Test builds never reach a browser, a socket or another app.
     static let shared = BrowserCarePageModel(engine: BrowserCarePageEngine(
         start: { throw BrowserCareError.unavailable }, stop: {}, states: { AsyncStream { $0.finish() } },
         list: { throw BrowserCareError.notConnected }, close: { _ in throw BrowserCareError.notConnected },
-        suspend: { _ in throw BrowserCareError.notConnected }, hostState: { .chromeMissing },
-        install: { throw BrowserCareHostError.unavailable }, remove: { throw BrowserCareHostError.unavailable },
-        usage: { nil }, revealExtension: { false }, extensionPresent: { false }, copy: { _ in false }))
+        suspend: { _ in throw BrowserCareError.notConnected }, hostState: { _ in .browserMissing },
+        install: { _ in throw BrowserCareHostError.unavailable }, remove: { _ in throw BrowserCareHostError.unavailable },
+        usage: { _ in nil }, revealExtension: { false }, extensionPresent: { false }, copy: { _ in false }))
 #else
     static let shared = BrowserCarePageModel(engine: BrowserCarePageEngine(
         start: { try BrowserCareEngine.shared.start() },
@@ -241,10 +248,10 @@ enum BrowserCareRowItem: Identifiable, Sendable {
         list: { try await BrowserCareEngine.shared.list() },
         close: { try await BrowserCareEngine.shared.close($0) },
         suspend: { try await BrowserCareEngine.shared.suspend($0) },
-        hostState: { BrowserCareHostManifest.shared.state() },
-        install: { try BrowserCareHostManifest.shared.install() },
-        remove: { try BrowserCareHostManifest.shared.remove() },
-        usage: { await ChromeUsage.measure() },
+        hostState: { BrowserCareHostManifest.real($0).state() },
+        install: { try BrowserCareHostManifest.real($0).install() },
+        remove: { try BrowserCareHostManifest.real($0).remove() },
+        usage: { await BrowserCareUsage.measure($0) },
         revealExtension: {
             guard let folder = extensionFolder, FileManager.default.fileExists(atPath: folder.path) else { return false }
             NSWorkspace.shared.activateFileViewerSelecting([folder])
@@ -257,7 +264,11 @@ enum BrowserCareRowItem: Identifiable, Sendable {
             guard let text = what == .address ? BrowserCareWords.extensionsAddress : extensionFolder?.path else { return false }
             NSPasteboard.general.clearContents()
             return NSPasteboard.general.setString(text, forType: .string)
-        }))
+        }), browser: BrowserCareBrowser.first(
+            saved: UserDefaults.standard.string(forKey: "browserCareBrowser"),
+            standard: URL(string: "https://example.com").flatMap(NSWorkspace.shared.urlForApplication(toOpen:))?.lastPathComponent,
+            here: BrowserCareBrowser.allCases.filter { BrowserCareHostManifest.real($0).state() != .browserMissing }),
+        remember: { UserDefaults.standard.set($0.rawValue, forKey: "browserCareBrowser") })
 
     nonisolated private static var extensionFolder: URL? {
         Bundle.main.resourceURL?.appendingPathComponent("browser-care", isDirectory: true)
@@ -265,6 +276,7 @@ enum BrowserCareRowItem: Identifiable, Sendable {
 #endif
 
     @Published private(set) var state = BrowserCareState.stopped
+    @Published private(set) var browser: BrowserCareBrowser
     @Published private(set) var host = BrowserCareHostState.absent
     @Published private(set) var extensionHere = true
     @Published private(set) var startProblem: String?
@@ -286,7 +298,7 @@ enum BrowserCareRowItem: Identifiable, Sendable {
     @Published private(set) var note: String?
     @Published private(set) var measuring = false
     /// Outer nil: not measured. Inner nil: not available.
-    @Published private(set) var usage: ChromeUsage??
+    @Published private(set) var usage: BrowserCareUsage??
 
     /// True while tabs are closed or suspended or the connection file is changed, so the app must not be replaced.
     var running: Bool { activity != nil }
@@ -295,6 +307,7 @@ enum BrowserCareRowItem: Identifiable, Sendable {
 
     private let engine: BrowserCarePageEngine
     private let now: () -> Date
+    private let remember: (BrowserCareBrowser) -> Void
     private var appeared = false
     private var windowShown = true
     /// Counts connections and visits; an answer from an earlier one is dropped.
@@ -306,9 +319,23 @@ enum BrowserCareRowItem: Identifiable, Sendable {
     private(set) var filterCounts: [Filter: Int] = [:]
     private(set) var windowCount = 0
 
-    init(engine: BrowserCarePageEngine, now: @escaping () -> Date = { Date() }) {
+    init(engine: BrowserCarePageEngine, browser: BrowserCareBrowser = .chrome,
+         remember: @escaping (BrowserCareBrowser) -> Void = { _ in }, now: @escaping () -> Date = { Date() }) {
         self.engine = engine
+        self.browser = browser
+        self.remember = remember
         self.now = now
+    }
+
+    /// Only before a connection, so the page never names another browser than the one it lists.
+    func choose(_ new: BrowserCareBrowser) {
+        guard new != browser, activity == nil, !connected else { return }
+        browser = new
+        remember(new)
+        note = nil
+        outcome = nil
+        setupQuestion = nil
+        recheck()
     }
 
     // MARK: Visibility
@@ -328,7 +355,7 @@ enum BrowserCareRowItem: Identifiable, Sendable {
         let was = windowShown
         windowShown = shown
         update()
-        // The person may have been away changing Chrome or the file.
+        // The person may have been away changing the browser or the file.
         if shown, was, listening { recheck() }
     }
 
@@ -379,12 +406,12 @@ enum BrowserCareRowItem: Identifiable, Sendable {
         switch error as? BrowserCareSocketError {
         case .inUse: "Another copy of Folder Atlas is already listening. Close Browser Care there, then try again."
         case .folder, .occupied, .pathTooLong: "The private folder for the connection is not safe to use, so Folder Atlas does not listen."
-        default: "Folder Atlas could not start listening for Chrome."
+        default: "Folder Atlas could not start listening for the browser."
         }
     }
 
     func recheck() {
-        let found = engine.hostState(), present = engine.extensionPresent()
+        let found = engine.hostState(browser), present = engine.extensionPresent()
         if found != host { host = found }
         if present != extensionHere { extensionHere = present }
     }
@@ -395,11 +422,11 @@ enum BrowserCareRowItem: Identifiable, Sendable {
         if case .connected(let version) = new {
             forget()
             recheck()
-            announce("Connected to Chrome, extension \(version).")
+            announce("Connected to \(browser.name), extension \(version).")
             Task { await refresh() }
         } else if was {
             forget()
-            note = "The connection to Chrome ended, and the tab list was dropped. Click the Folder Atlas button in Chrome to connect again."
+            note = "The connection to \(browser.name) ended, and the tab list was dropped. Click the Folder Atlas button in \(browser.name) to connect again."
             announce(note!)
         }
     }
@@ -609,7 +636,7 @@ enum BrowserCareRowItem: Identifiable, Sendable {
                 if !lostSpares(in: BrowserCareEntry.list(list.tabs, now: now())).isEmpty {
                     activity = nil
                     take(list)
-                    note = "Chrome changed since the list was read, and at least one selected tab may be the last copy of its page. So nothing was closed. The list is up to date again."
+                    note = "\(browser.name) changed since the list was read, and at least one selected tab may be the last copy of its page. So nothing was closed. The list is up to date again."
                     announce(note!)
                     return
                 }
@@ -669,10 +696,10 @@ enum BrowserCareRowItem: Identifiable, Sendable {
         guard activity == nil, let asked = setupQuestion else { return }
         setupQuestion = nil
         activity = .writing
-        let engine = engine
+        let engine = engine, browser = browser
         let failure: Error? = await Task.detached {
             do {
-                _ = try asked == .connect ? engine.install() : engine.remove()
+                _ = try asked == .connect ? engine.install(browser) : engine.remove(browser)
                 return nil
             } catch { return error }
         }.value
@@ -690,18 +717,18 @@ enum BrowserCareRowItem: Identifiable, Sendable {
                 end()
                 update()
             }
-            note = "The connection file was removed. Now remove Folder Atlas Browser Care in Chrome yourself, at chrome://extensions."
+            note = "The connection file was removed. Now remove Folder Atlas Browser Care in \(browser.name) yourself, at chrome://extensions."
         }
         if let note { announce(note) } else { announce("The connection file is in place.") }
     }
 
-    // MARK: Chrome and the extension folder
+    // MARK: The browser's total and the extension folder
 
     func measure() async {
         guard connected, !measuring else { return }
         measuring = true
         let number = generation
-        let found = await engine.usage()
+        let found = await engine.usage(browser)
         guard number == generation else { return }
         usage = .some(found)
         measuring = false
@@ -709,11 +736,11 @@ enum BrowserCareRowItem: Identifiable, Sendable {
     }
 
     var usageText: String {
-        guard let usage else { return measuring ? "Chrome's total: measuring…" : "Chrome's total: not measured" }
-        guard let usage else { return "Chrome's total: Not available" }
+        guard let usage else { return measuring ? "\(browser.name)'s total: measuring…" : "\(browser.name)'s total: not measured" }
+        guard let usage else { return "\(browser.name)'s total: Not available" }
         let cpu = usage.cpuPercent.map { "CPU \($0.formatted(.number.precision(.fractionLength(0))))% of one core" }
             ?? "CPU Not available"
-        return "Chrome's total: \(Int64(clamping: usage.memory).formatted(.byteCount(style: .memory))) memory, \(cpu)"
+        return "\(browser.name)'s total: \(Int64(clamping: usage.memory).formatted(.byteCount(style: .memory))) memory, \(cpu)"
     }
 
     func revealExtension() {
@@ -722,7 +749,7 @@ enum BrowserCareRowItem: Identifiable, Sendable {
 
     func copy(_ what: BrowserCareCopy) {
         if engine.copy(what) {
-            note = what == .address ? "Address copied. Paste it into Chrome's address bar."
+            note = what == .address ? "Address copied. Paste it into \(browser.name)'s address bar."
                 : "Folder path copied."
         } else {
             note = "It could not be copied."
@@ -741,7 +768,7 @@ enum BrowserCareRowItem: Identifiable, Sendable {
 // MARK: - Window
 
 /// Says whether the page's window can be seen at all. Another app's window in front does not count:
-/// the person has to click in Chrome while this page is open. Notifications only, no timer.
+/// the person has to click in the browser while this page is open. Notifications only, no timer.
 struct BrowserCareWindowWatch: NSViewRepresentable {
     var change: @MainActor (Bool) -> Void
 
@@ -778,7 +805,7 @@ final class BrowserCareWindowView: NSView {
 
     @objc private func gone() { change(false) }
 
-    /// A covered window still counts as visible to AppKit, so this stays true behind Chrome.
+    /// A covered window still counts as visible to AppKit, so this stays true behind the browser.
     @objc private func look() {
         guard let window else { return }
         change(window.isVisible && !window.isMiniaturized && NSApp?.isHidden != true)
@@ -791,6 +818,8 @@ struct BrowserCarePane: View {
     @ObservedObject var model: BrowserCarePageModel
 
     private static let surface = Color(red: 0.055, green: 0.076, blue: 0.14)
+
+    private var name: String { model.browser.name }
 
     var body: some View {
         // Each state has its own scroll view, so a question always starts at the top.
@@ -858,7 +887,10 @@ struct BrowserCarePane: View {
     // MARK: Setup
 
     @ViewBuilder private var setup: some View {
-        text("See your open Chrome tabs here, and close or suspend the ones you no longer need. Setting it up takes three steps, once.")
+        text("See your open \(name) tabs here, and close or suspend the ones you no longer need. Setting it up takes three steps, once.")
+        Picker("Browser", selection: Binding(get: { model.browser }, set: { model.choose($0) })) {
+            ForEach(BrowserCareBrowser.allCases) { Text($0.name).tag($0) }
+        }.pickerStyle(.segmented).fixedSize().disabled(model.activity != nil)
         if let problem = model.startProblem {
             panel {
                 warning(problem)
@@ -869,14 +901,14 @@ struct BrowserCarePane: View {
             warning("Something tried to connect that is not this app's own helper, so it was turned away.")
         }
         if model.state == .otherVersion {
-            warning("The extension in Chrome is a different version. Remove it there and load the folder again (step 2).")
+            warning("The extension in \(name) is a different version. Remove it there and load the folder again (step 2).")
         }
         noteLine
         if let outcome = model.outcome { result(outcome) }
-        step(1, "Connect Chrome", done: model.host == .current) { connectStep }
-        step(2, "Add the extension to Chrome", done: false) { extensionStep }
-        step(3, "Click the button in Chrome", done: false) {
-            text("With this page open, click the Folder Atlas button in Chrome's toolbar. If you do not see it, click the puzzle piece there and pin Folder Atlas Browser Care.")
+        step(1, "Connect \(name)", done: model.host == .current) { connectStep }
+        step(2, "Add the extension to \(name)", done: false) { extensionStep }
+        step(3, "Click the button in \(name)", done: false) {
+            text("With this page open, click the Folder Atlas button in \(name)'s toolbar. If you do not see it, open the extensions menu there (puzzle piece) and pin Folder Atlas Browser Care.")
             if model.listening && model.host == .current && model.startProblem == nil {
                 quiet("This page is waiting for that click. The button shows ON once connected.")
             }
@@ -913,24 +945,24 @@ struct BrowserCarePane: View {
             setupConfirmation(asked)
         } else {
             switch model.host {
-            case .chromeMissing:
-                text("Google Chrome's folder was not found on this Mac. Install Chrome and open it once.")
+            case .browserMissing:
+                text("\(name)'s folder was not found on this Mac. Install \(name) and open it once.")
                 checkAgain
             case .absent:
-                text("Folder Atlas writes one small file into Chrome's folder, so that the extension can reach this app.")
-                Button("Connect Chrome…") { model.askConnect() }
+                text("Folder Atlas writes one small file into \(name)'s folder, so that the extension can reach this app.")
+                Button("Connect \(name)…") { model.askConnect() }
                     .buttonStyle(.borderedProminent).controlSize(.large).tint(.teal)
             case .current:
                 text("The connection file is in place.")
-                Button("Disconnect Chrome…") { model.askDisconnect() }
+                Button("Disconnect \(name)…") { model.askDisconnect() }
             case .elsewhere:
                 warning("The connection file points to another copy of Folder Atlas, or is out of date.")
                 HStack(spacing: 10) {
                     Button("Repair…") { model.askConnect() }.buttonStyle(.borderedProminent).tint(.teal)
-                    Button("Disconnect Chrome…") { model.askDisconnect() }
+                    Button("Disconnect \(name)…") { model.askDisconnect() }
                 }
             case .foreign:
-                warning("A file with this name already exists in Chrome's folder and was not made by Folder Atlas. It is never overwritten. Remove it yourself if you do not need it.")
+                warning("A file with this name already exists in \(name)'s folder and was not made by Folder Atlas. It is never overwritten. Remove it yourself if you do not need it.")
                 checkAgain
             case .unreadable:
                 warning("The connection file or its folder cannot be read. It is never overwritten.")
@@ -949,8 +981,8 @@ struct BrowserCarePane: View {
             Text(connect ? "Write the connection file?" : "Remove the connection file?").font(.headline)
                 .accessibilityAddTraits(.isHeader)
             text(connect
-                 ? "The file is \(BrowserCareLink.hostName).json in the NativeMessagingHosts folder of Chrome, in your Library. No other file and no Chrome setting is changed."
-                 : "Chrome can then no longer reach Folder Atlas. The extension stays in Chrome until you remove it there yourself.")
+                 ? "The file is \(BrowserCareLink.hostName).json in the NativeMessagingHosts folder of \(name), in your Library. No other file and no \(name) setting is changed."
+                 : "\(name) can then no longer reach Folder Atlas. The extension stays in \(name) until you remove it there yourself.")
             HStack(spacing: 10) {
                 Button("Cancel", role: .cancel) { model.cancel() }.keyboardShortcut(.cancelAction)
                 Button(connect ? "Write file" : "Remove file") { Task { await model.confirmSetup() } }
@@ -960,16 +992,16 @@ struct BrowserCarePane: View {
     }
 
     @ViewBuilder private var extensionStep: some View {
-        line("A", "In Chrome, open \(BrowserCareWords.extensionsAddress). Apps cannot open that address, so paste it into the address bar.")
+        line("A", "In \(name), open \(BrowserCareWords.extensionsAddress). Apps cannot open that address, so paste it into the address bar.")
         Button("Copy address") { model.copy(.address) }.padding(.leading, 22)
         line("B", "Turn on Developer mode, at the top right of that page.")
-        line("C", "Show the extension folder here, then drag the folder browser-care from Finder onto that Chrome page.")
+        line("C", "Show the extension folder here, then drag the folder browser-care from Finder onto that \(name) page.")
         if model.extensionHere {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { folderButtons }
                 VStack(alignment: .leading, spacing: 8) { folderButtons }
             }.padding(.leading, 22)
-            quiet("Or press Load unpacked there, then Cmd+Shift+G, and paste the folder path. Folder Atlas cannot see whether Chrome has the extension.")
+            quiet("Or press Load unpacked there, then Cmd+Shift+G, and paste the folder path. Folder Atlas cannot see whether \(name) has the extension.")
                 .font(.callout)
         } else {
             warning("This copy of Folder Atlas does not contain the extension folder.")
@@ -995,7 +1027,7 @@ struct BrowserCarePane: View {
             HStack(spacing: 12) { title.fixedSize(); Spacer(); disconnect }
             VStack(alignment: .leading, spacing: 8) { title; disconnect }
         }
-        Label { Text("Connected to Chrome") } icon: {
+        Label { Text("Connected to \(name)") } icon: {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(.teal).atlasCelebrate(.teal)
         }
         if model.setupQuestion != nil { panel { setupConfirmation(.disconnect) } }
@@ -1017,7 +1049,7 @@ struct BrowserCarePane: View {
             LazyVStack(alignment: .leading, spacing: 6, pinnedViews: .sectionHeaders) {
                 Section {
                     if model.visible.isEmpty {
-                        quiet(model.entries?.isEmpty == true ? "Chrome reported no tabs." : "No tab matches the filter.")
+                        quiet(model.entries?.isEmpty == true ? "\(name) reported no tabs." : "No tab matches the filter.")
                             .padding(.vertical, 8)
                     }
                     ForEach(model.rows) { item in
@@ -1032,7 +1064,7 @@ struct BrowserCarePane: View {
     }
 
     private var disconnect: some View {
-        Button("Disconnect Chrome…") { model.askDisconnect() }.disabled(model.activity != nil).fixedSize()
+        Button("Disconnect \(name)…") { model.askDisconnect() }.disabled(model.activity != nil).fixedSize()
     }
 
     private var overview: some View {
@@ -1049,10 +1081,10 @@ struct BrowserCarePane: View {
                 Text(model.usageText).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Measure") { Task { await model.measure() } }.disabled(model.measuring)
-                    .accessibilityLabel("Measure Chrome's memory and CPU")
+                    .accessibilityLabel("Measure \(name)'s memory and CPU")
             }
             if model.truncated {
-                warning("Chrome has more tabs than could be sent. This list is not complete.")
+                warning("\(name) has more tabs than could be sent. This list is not complete.")
             }
             Text(BrowserCareWords.facts).font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1222,7 +1254,7 @@ struct BrowserCarePane: View {
     private var working: some View {
         panel {
             heading(model.activity == .closing ? "Closing tabs…" : "Suspending tabs…")
-            quiet("Waiting for Chrome. Stay on this page until it answers.")
+            quiet("Waiting for \(name). Stay on this page until it answers.")
         }
     }
 

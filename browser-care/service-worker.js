@@ -6,7 +6,7 @@ export const STATES = {
   connecting: { badge: "...", title: "Connecting to Folder Atlas" },
   connected: { badge: "ON", title: "Connected to Folder Atlas" },
   notOpen: { badge: "!", title: "Open Browser Care in Folder Atlas, then click again" },
-  setup: { badge: "SET", title: "Folder Atlas is not installed or the connection is not set up. Open Browser Care in Folder Atlas, press Connect Chrome, then click again" },
+  setup: { badge: "SET", title: "Folder Atlas is not installed or the connection is not set up. Open Browser Care in Folder Atlas, connect this browser, then click again" },
   refused: { badge: "NO", title: "Folder Atlas refused the connection. Open Browser Care in Folder Atlas, then click again" },
   ended: { badge: "", title: "Disconnected. Click to connect again" },
 };

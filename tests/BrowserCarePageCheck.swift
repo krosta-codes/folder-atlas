@@ -58,10 +58,12 @@ final class Fake: @unchecked Sendable {
     var hostError: BrowserCareHostError?
     var installSeconds = 0.0
     var startError: BrowserCareSocketError?
-    var memory: ChromeUsage? = ChromeUsage(memory: 2_300_000_000, cpuPercent: 14)
+    var memory: BrowserCareUsage? = BrowserCareUsage(memory: 2_300_000_000, cpuPercent: 14)
     var present = true
     var sent: [[BrowserCareTarget]] = []
     var copied: [BrowserCareCopy] = []
+    /// The browser of every call that depends on one.
+    var browsers: [BrowserCareBrowser] = []
 
     private func note(_ name: String) {
         lock.lock()
@@ -120,10 +122,11 @@ final class Fake: @unchecked Sendable {
             },
             close: { [unowned self] in try await act("close", $0) },
             suspend: { [unowned self] in try await act("suspend", $0) },
-            hostState: { [unowned self] in host },
-            install: { [unowned self] in try change("install", to: .current) },
-            remove: { [unowned self] in try change("remove", to: .absent) },
+            hostState: { [unowned self] in browsers.append($0); return host },
+            install: { [unowned self] in browsers.append($0); return try change("install", to: .current) },
+            remove: { [unowned self] in browsers.append($0); return try change("remove", to: .absent) },
             usage: { [unowned self] in
+                browsers.append($0)
                 note("usage")
                 return memory
             },
@@ -174,6 +177,7 @@ final class PretendWindow: NSWindow {
         windowWatch()
         await setup()
         rules()
+        await otherBrowser()
         await choosing()
         await lastCopy()
         await actions()
@@ -181,7 +185,7 @@ final class PretendWindow: NSWindow {
         await large()
         hostile()
         try await pictures()
-        print("PASS browser care page: listens only when shown, one connection through every state of the page, setup states, confirmations, unused and duplicate rules, the last copy stays, outcomes, lost connection, 2,000 tabs, pictures")
+        print("PASS browser care page: listens only when shown, one connection through every state of the page, setup states, Chrome and Dia, confirmations, unused and duplicate rules, the last copy stays, outcomes, lost connection, 2,000 tabs, pictures")
     }
 
     @MainActor static func visibility() async {
@@ -327,7 +331,7 @@ final class PretendWindow: NSWindow {
     }
 
     @MainActor static func setup() async {
-        for state in [BrowserCareHostState.chromeMissing, .absent, .current, .elsewhere, .foreign, .unreadable] {
+        for state in [BrowserCareHostState.browserMissing, .absent, .current, .elsewhere, .foreign, .unreadable] {
             let rig = Rig()
             rig.fake.host = state
             let model = rig.model
@@ -423,6 +427,35 @@ final class PretendWindow: NSWindow {
         expect(BrowserCareWords.address("https://example.com/a@b") == "example.com/a@b", "path kept")
         expect(BrowserCareWords.address("chrome://newtab/") == "chrome://newtab", BrowserCareWords.address("chrome://newtab/"))
         expect(BrowserCareWords.address("about:blank") == "about:blank", "other scheme")
+    }
+
+    @MainActor static func otherBrowser() async {
+        expect(BrowserCareBrowser.first(saved: "dia", standard: "Google Chrome.app", here: [.chrome]) == .dia, "saved choice")
+        expect(BrowserCareBrowser.first(saved: nil, standard: "Dia.app", here: [.chrome, .dia]) == .dia, "default browser")
+        expect(BrowserCareBrowser.first(saved: "other", standard: "Safari.app", here: [.dia]) == .dia, "the one that is here")
+        expect(BrowserCareBrowser.first(saved: nil, standard: nil, here: []) == .chrome, "nothing known")
+
+        let fake = Fake()
+        fake.host = .absent
+        var remembered: [BrowserCareBrowser] = []
+        let model = BrowserCarePageModel(engine: fake.engine, browser: .chrome, remember: { remembered.append($0) }, now: { base })
+        model.appear()
+        model.askConnect()
+        model.choose(.dia)
+        await model.confirmSetup()
+        expect(fake.changes == 0 && remembered == [.dia], "a question for Chrome was answered for Dia")
+        fake.browsers = []
+        model.askConnect()
+        await model.confirmSetup()
+        fake.emit(.connected(version: "1.0.0"))
+        await settle()
+        await model.measure()
+        expect(Set(fake.browsers) == [.dia] && model.usageText.hasPrefix("Dia's total"), "\(fake.browsers) \(model.usageText)")
+        model.choose(.chrome)
+        expect(model.browser == .dia && remembered == [.dia], "changed the browser while connected")
+        fake.emit(.listening)
+        await settle()
+        expect(model.note?.contains("connection to Dia ended") == true, model.note ?? "nil")
     }
 
     @MainActor static func choosing() async {
@@ -610,11 +643,11 @@ final class PretendWindow: NSWindow {
         let outcome = model.outcome!
         expect(outcome.counts == [.done: 1, .missing: 1, .changed: 1, .active: 1, .failed: 1, .notKnown: 1, .notSent: 1],
                "\(outcome.counts)")
-        expect(outcome.title == "Check in Chrome" && !outcome.allDone && outcome.lines.count == 7, "\(outcome.lines)")
+        expect(outcome.title == "Check in the browser" && !outcome.allDone && outcome.lines.count == 7, "\(outcome.lines)")
         expect(outcome.lines[0] == "1 tab was closed." && outcome.lines[5].contains("may or may not"), "\(outcome.lines)")
         expect(model.selection.isEmpty && model.entries?.count == 10, "selection or list after a run")
 
-        expect(BrowserCareOutcomeSummary(kind: .close, counts: [.notKnown: 2]).title == "Check in Chrome", "not known is not done")
+        expect(BrowserCareOutcomeSummary(kind: .close, counts: [.notKnown: 2]).title == "Check in the browser", "not known is not done")
         expect(BrowserCareOutcomeSummary(kind: .close, counts: [.done: 1, .failed: 1]).title == "Partly done", "partly")
         expect(BrowserCareOutcomeSummary(kind: .suspend, counts: [.active: 1]).title == "Nothing suspended", "nothing")
         expect(BrowserCareOutcomeSummary(kind: .suspend, counts: [.done: 2]).lines == ["2 tabs were suspended."], "done words")
@@ -854,7 +887,7 @@ final class PretendWindow: NSWindow {
             for id in [2, 3, 4, 6, 8] { model.select(id, true) }
             model.ask(.close)
             await model.confirm()
-            expect(model.outcome?.title == "Check in Chrome", "not the mixed result")
+            expect(model.outcome?.title == "Check in the browser", "not the mixed result")
         }
         let wide = Rig()
         wide.fake.truncated = true

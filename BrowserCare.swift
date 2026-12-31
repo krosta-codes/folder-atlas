@@ -2,7 +2,7 @@ import Foundation
 import Darwin
 
 // The app side of Browser Care: listens while the page is on screen, keeps one checked connection,
-// matches answers to requests, and installs or removes Chrome's host manifest on request.
+// matches answers to requests, and installs or removes the browser's host manifest on request.
 
 enum BrowserCareState: Equatable, Sendable {
     case stopped
@@ -354,11 +354,23 @@ final class BrowserCareEngine: @unchecked Sendable {
     }
 }
 
+// MARK: Browser
+
+/// The browsers this was made for. All use the same extension; only their folders and names differ.
+enum BrowserCareBrowser: String, CaseIterable, Sendable, Identifiable {
+    case chrome, dia
+    var id: String { rawValue }
+    var name: String { self == .chrome ? "Chrome" : "Dia" }
+    var appFile: String { self == .chrome ? "Google Chrome.app" : "Dia.app" }
+    /// Chromium looks for hosts in its user data folder, which Dia keeps one level deeper.
+    var dataFolder: String { self == .chrome ? "Google/Chrome" : "Dia/User Data" }
+}
+
 // MARK: Host manifest
 
 enum BrowserCareHostState: Equatable, Sendable {
-    /// Chrome's own folder is not there.
-    case chromeMissing
+    /// The browser's own folder is not there.
+    case browserMissing
     case absent
     /// Ours and pointing at this app.
     case current
@@ -381,20 +393,21 @@ struct BrowserCareHostManifest: Sendable {
     /// `~/Library/Application Support`, or a temporary folder in tests.
     let supportRoot: URL?
     let hostPath: String
+    var browser = BrowserCareBrowser.chrome
 
-    static let shared: BrowserCareHostManifest = {
+    static func real(_ browser: BrowserCareBrowser) -> BrowserCareHostManifest {
         let host = Bundle.main.bundleURL.appendingPathComponent(BrowserCareLink.hostPlace).path
 #if HEALTH_TEST
-        return BrowserCareHostManifest(supportRoot: nil, hostPath: host)
+        return BrowserCareHostManifest(supportRoot: nil, hostPath: host, browser: browser)
 #else
         return BrowserCareHostManifest(
             supportRoot: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first,
-            hostPath: host)
+            hostPath: host, browser: browser)
 #endif
-    }()
+    }
 
-    private var chrome: URL? { supportRoot?.appendingPathComponent("Google/Chrome", isDirectory: true) }
-    private var folder: URL? { chrome?.appendingPathComponent("NativeMessagingHosts", isDirectory: true) }
+    private var data: URL? { supportRoot?.appendingPathComponent(browser.dataFolder, isDirectory: true) }
+    private var folder: URL? { data?.appendingPathComponent("NativeMessagingHosts", isDirectory: true) }
     var file: URL? { folder?.appendingPathComponent(BrowserCareLink.hostName + ".json") }
 
     private func kind(_ path: String) -> mode_t? {
@@ -403,8 +416,8 @@ struct BrowserCareHostManifest: Sendable {
     }
 
     func state() -> BrowserCareHostState {
-        guard let chrome, let folder, let file, let chromeKind = kind(chrome.path) else { return .chromeMissing }
-        guard chromeKind == S_IFDIR else { return .unreadable }
+        guard let data, let folder, let file, let dataKind = kind(data.path) else { return .browserMissing }
+        guard dataKind == S_IFDIR else { return .unreadable }
         if let folderKind = kind(folder.path), folderKind != S_IFDIR { return .unreadable }
         var info = stat()
         guard lstat(file.path, &info) == 0 else { return errno == ENOENT ? .absent : .unreadable }
@@ -456,7 +469,7 @@ struct BrowserCareHostManifest: Sendable {
         guard let file else { throw BrowserCareHostError.unavailable }
         let before = state()
         switch before {
-        case .absent, .chromeMissing: return before
+        case .absent, .browserMissing: return before
         case .current, .elsewhere:
             guard unlink(file.path) == 0, state() == .absent else { throw BrowserCareHostError.failed }
             return .absent
@@ -465,29 +478,29 @@ struct BrowserCareHostManifest: Sendable {
     }
 }
 
-// MARK: Chrome's total
+// MARK: The browser's total
 
-/// All of Chrome together: there are no figures per tab.
-struct ChromeUsage: Equatable, Sendable {
+/// The whole browser together: there are no figures per tab.
+struct BrowserCareUsage: Equatable, Sendable {
     var memory: UInt64
     /// Percent of one core. Nil without two samples.
     var cpuPercent: Double?
 
-    /// Nil when Chrome is not in the reading.
-    static func find(in reading: TopAppsReading) -> ChromeUsage? {
-        let chrome = reading.apps.filter { $0.bundlePath.map { ($0 as NSString).lastPathComponent } == "Google Chrome.app" }
-        let memory = chrome.reduce(0) { $0 + $1.memory }
+    /// Nil when the browser is not in the reading.
+    static func find(_ browser: BrowserCareBrowser, in reading: TopAppsReading) -> BrowserCareUsage? {
+        let found = reading.apps.filter { $0.bundlePath.map { ($0 as NSString).lastPathComponent } == browser.appFile }
+        let memory = found.reduce(0) { $0 + $1.memory }
         guard memory > 0 else { return nil }
-        let cpu = chrome.compactMap(\.cpuPercent)
-        return ChromeUsage(memory: memory, cpuPercent: cpu.isEmpty ? nil : cpu.reduce(0, +))
+        let cpu = found.compactMap(\.cpuPercent)
+        return BrowserCareUsage(memory: memory, cpuPercent: cpu.isEmpty ? nil : cpu.reduce(0, +))
     }
 
     /// One measurement on request, about a second. Nothing repeats.
-    static func measure() async -> ChromeUsage? {
+    static func measure(_ browser: BrowserCareBrowser) async -> BrowserCareUsage? {
 #if HEALTH_TEST
         return nil
 #else
-        return (try? await TopApps.measure()).flatMap(find)
+        return (try? await TopApps.measure()).flatMap { find(browser, in: $0) }
 #endif
     }
 }

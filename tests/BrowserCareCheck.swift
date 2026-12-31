@@ -152,7 +152,11 @@ func connect(_ engine: BrowserCareEngine, _ host: URL, _ folder: URL, line: UInt
         framing()
         messages()
         try folders(root)
-        try manifest(root)
+        for browser in BrowserCareBrowser.allCases {
+            let own = root.appendingPathComponent("files-" + browser.rawValue)
+            try FileManager.default.createDirectory(at: own, withIntermediateDirectories: false)
+            try manifest(own, browser)
+        }
         usage()
         await inert()
 
@@ -258,17 +262,17 @@ func connect(_ engine: BrowserCareEngine, _ host: URL, _ folder: URL, line: UInt
         fails(BrowserCareSocketError.pathTooLong) { try BrowserCareSocket.path(in: deep) }
     }
 
-    static func manifest(_ root: URL) throws {
+    static func manifest(_ root: URL, _ browser: BrowserCareBrowser) throws {
         let fm = FileManager.default
         let support = root.appendingPathComponent("support")
         let mine = "/Applications/Folder Atlas.app/" + BrowserCareLink.hostPlace
-        let manifest = BrowserCareHostManifest(supportRoot: support, hostPath: mine)
-        let chrome = support.appendingPathComponent("Google/Chrome")
+        let manifest = BrowserCareHostManifest(supportRoot: support, hostPath: mine, browser: browser)
+        let chrome = support.appendingPathComponent(browser == .chrome ? "Google/Chrome" : "Dia/User Data")
         let hosts = chrome.appendingPathComponent("NativeMessagingHosts")
         let file = manifest.file!
-        expect(manifest.state() == .chromeMissing)
-        fails(BrowserCareHostError.refused(.chromeMissing)) { try manifest.install() }
-        expect(!fm.fileExists(atPath: support.path), "made Chrome's folder")
+        expect(manifest.state() == .browserMissing)
+        fails(BrowserCareHostError.refused(.browserMissing)) { try manifest.install() }
+        expect(!fm.fileExists(atPath: support.path), "made the browser's folder")
 
         try fm.createDirectory(at: chrome, withIntermediateDirectories: true)
         expect(manifest.state() == .absent)
@@ -280,7 +284,7 @@ func connect(_ engine: BrowserCareEngine, _ host: URL, _ folder: URL, line: UInt
         var info = stat()
         expect(lstat(file.path, &info) == 0 && info.st_mode & 0o777 == 0o644)
 
-        let moved = BrowserCareHostManifest(supportRoot: support, hostPath: "/private/tmp/Folder Atlas.app/" + BrowserCareLink.hostPlace)
+        let moved = BrowserCareHostManifest(supportRoot: support, hostPath: "/private/tmp/Folder Atlas.app/" + BrowserCareLink.hostPlace, browser: browser)
         expect(moved.state() == .elsewhere)
         expect(try moved.install() == .current && manifest.state() == .elsewhere)
         let other = hosts.appendingPathComponent("org.example.other.json")
@@ -327,17 +331,20 @@ func connect(_ engine: BrowserCareEngine, _ host: URL, _ folder: URL, line: UInt
         }
         var reading = TopAppsReading(apps: [app("/Applications/Google Chrome.app", 100, 3), app("/Applications/Other.app", 9, 9)],
                                      someDenied: false)
-        expect(ChromeUsage.find(in: reading) == ChromeUsage(memory: 100, cpuPercent: 3))
+        expect(BrowserCareUsage.find(.chrome, in: reading) == BrowserCareUsage(memory: 100, cpuPercent: 3))
+        expect(BrowserCareUsage.find(.dia, in: reading) == nil, "another browser's total")
+        reading.apps[1] = app("/Applications/Dia.app", 50, 2)
+        expect(BrowserCareUsage.find(.dia, in: reading) == BrowserCareUsage(memory: 50, cpuPercent: 2))
         reading.apps[0].cpuPercent = nil
-        expect(ChromeUsage.find(in: reading) == ChromeUsage(memory: 100, cpuPercent: nil))
+        expect(BrowserCareUsage.find(.chrome, in: reading) == BrowserCareUsage(memory: 100, cpuPercent: nil))
         reading.apps.removeFirst()
-        expect(ChromeUsage.find(in: reading) == nil)
+        expect(BrowserCareUsage.find(.chrome, in: reading) == nil)
     }
 
     static func inert() async {
         fails(BrowserCareError.unavailable) { try BrowserCareEngine.shared.start() }
-        expect(BrowserCareHostManifest.shared.state() == .chromeMissing && BrowserCareHostManifest.shared.file == nil)
-        let usage = await ChromeUsage.measure()
+        expect(BrowserCareHostManifest.real(.dia).state() == .browserMissing && BrowserCareHostManifest.real(.dia).file == nil)
+        let usage = await BrowserCareUsage.measure(.chrome)
         expect(usage == nil)
     }
 
