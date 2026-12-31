@@ -26,7 +26,7 @@ import Foundation
         guard let ticket = clean.items.first?.ticket else { fatalError("Expected reviewable synthetic file") }
         let matches = try review(root, duplicates: true)
         precondition(matches.groups == 1 && Set(matches.items.map(\.url)) == [old, current])
-        precondition(matches.items.allSatisfy { $0.ticket == nil })
+        precondition(matches.items.allSatisfy { $0.ticket?.url == $0.url && $0.group == 1 && $0.modified != nil && $0.blocked == nil })
         let docs = try file("Documents/pair.txt", "identical")
         let download = try file("Downloads/pair.txt", "identical")
         _ = try file("Library/Caches/atlas/item.cache", "cache")
