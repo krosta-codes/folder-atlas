@@ -111,6 +111,7 @@ final class Loopback: @unchecked Sendable {
 let fakeMail = #"""
 property removed : {}
 property gone : {}
+property asked : {}
 property oddID : "q\"uote\\back" & linefeed & "line 😀@example.test"
 
 on mailRunning()
@@ -118,6 +119,10 @@ on mailRunning()
 end mailRunning
 
 on accountValues(accountID)
+    -- A second look in the same run would show as "no account".
+    if asked contains accountID then return {}
+    set end of asked to accountID
+    if accountID ends with "8" or accountID ends with "9" then return {true, false, -1}
     if accountID ends with "1" then return {true, false, -1}
     if accountID ends with "2" then return {false, false, -1}
     if accountID ends with "3" then return {true, true, -1}
@@ -129,8 +134,17 @@ end accountValues
 
 on trashBoxesOf(accountID)
     if accountID ends with "5" then return {}
-    return {{boxName:"Gone Things"}}
+    if accountID ends with "8" then return {{boxName:"Deleted Messages", outer:""}}
+    return {{boxName:"Gone Things", outer:"[Gmail]"}}
 end trashBoxesOf
+
+on isGmail(accountID)
+    return accountID ends with "8" or accountID ends with "9"
+end isGmail
+
+on containerName(theBox)
+    return outer of theBox
+end containerName
 
 on findMailbox(accountID, parts)
     if item -1 of parts is "Missing" then return {}
@@ -193,20 +207,29 @@ final class Calls: @unchecked Sendable {
 
 /// Runs the real decisions of the script against the pretend Mail. No Apple event leaves osascript.
 func pretend(_ calls: Calls) -> MailMover.Runner {
-    { invocation in
+    { invocation, handled in
         calls.add(invocation)
         expect(invocation.tool == "/usr/bin/osascript" && invocation.arguments[0] == "-e"
                && invocation.arguments[1] == MailMoveScript.text, "fixed script")
         var arguments = invocation.arguments
         arguments[1] = MailMoveScript.core + "\n" + fakeMail
         expect(!arguments[1].contains("com.apple.mail"), "the pretend script never names Mail")
-        return await SystemCommand.run(CommandInvocation(tool: invocation.tool, arguments: arguments), timeout: .seconds(15))
+        return await SystemCommand.run(CommandInvocation(tool: invocation.tool, arguments: arguments), timeout: .seconds(15),
+                                       onErrorLines: handled)
     }
 }
 
 func account(_ digit: Int) -> String { "00000000-0000-0000-0000-00000000000\(digit)" }
 func message(_ number: Int, account digit: Int = 1, box: [String] = ["INBOX"], id: String? = nil) -> MailMessageRef {
     MailMessageRef(accountID: account(digit), mailbox: box, number: number, messageID: id ?? "<m\(number)@example.test>")
+}
+
+extension MailMessageRef {
+    func at(box: String) -> MailMessageRef {
+        var copy = self
+        copy.mailbox = [box]
+        return copy
+    }
 }
 
 // MARK: - Checks
@@ -400,6 +423,9 @@ enum Checks {
             (message(5, account: 5), .skipped(.noTrash)),
             (message(7, account: 7), .skipped(.noAccount)),
             (message(8, box: ["Missing"]), .skipped(.noMailbox)),
+            (message(30, account: 8), .skipped(.labelOnly)),
+            (message(31, account: 8, box: ["[Gmail]", "All Mail"]), .skipped(.labelOnly)),
+            (message(32, account: 9, box: ["[Gmail]", "All Mail"]), .moved),
             (message(9, box: ["Gone Things"]), .skipped(.inTrash)),
             (message(10, box: ["Trash"]), .skipped(.inTrash)),
             (message(11, box: ["[Gmail]", "Bin"]), .skipped(.inTrash)),
@@ -419,7 +445,7 @@ enum Checks {
         for (result, (ref, state)) in zip(report.results, list) {
             expect(result.message == ref && result.state == state, "\(ref.number) gave \(result.state), wanted \(state)")
         }
-        expect(report.moved == 2 && report.accepted == 1 && report.unknown == 1 && report.skipped == 19, report.text)
+        expect(report.moved == 3 && report.accepted == 1 && report.unknown == 1 && report.skipped == 21, report.text)
         expect(report.moved + report.accepted + report.unknown + report.skipped == list.count && report.problem == nil, "adds up")
         expect(!calls.all[0].arguments.contains("m10@example.test"), "a Trash mailbox is not even sent")
 
@@ -438,20 +464,43 @@ enum Checks {
     }
 
     static func chunks() async {
-        let many = (1...101).map { message($0) }
+        let many = (1...51).map { message($0) }
         var calls = Calls()
         let progress = Calls()
         var report = await MailMover(run: pretend(calls), mailIsRunning: { true }).move(many, mayStartMail: false) { done, total in
             progress.add(CommandInvocation(tool: "\(done)", arguments: ["\(total)"]))
             return true
         }
-        expect(calls.all.count == 2 && report.moved == 101 && report.problem == nil, "two chunks: \(report.text)")
-        expect(progress.all.map(\.tool) == ["100", "101"], "progress")
-        expect(calls.all[1].arguments.count == calls.all[1].arguments.prefix(4).count + 5, "the second chunk holds one message")
+        expect(calls.all.count == 3 && report.moved == 51 && report.problem == nil, "three chunks: \(report.text)")
+        let seen = progress.all.compactMap { Int($0.tool) }
+        expect(seen == seen.sorted() && seen.last == 51 && seen.contains(25) && seen.contains(50), "progress \(seen)")
+        expect(calls.all[2].arguments.count == calls.all[2].arguments.prefix(4).count + 5, "the last chunk holds one message")
+
+        // Each message is reported while the call still runs.
+        let live = Calls()
+        report = await MailMover(run: { invocation, handled in
+            for n in 1...3 {
+                handled(n)
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            expect(live.all.count == 3, "no word before the end")
+            return .exited(status: 0, output: CommandOutput(stdout: Data("1 moved\n2 moved\n3 moved\nend\n".utf8)))
+        }, mailIsRunning: { true }).move((1...3).map { message($0) }, mayStartMail: false) { done, _ in
+            live.add(CommandInvocation(tool: "\(done)", arguments: []))
+            return true
+        }
+        expect(live.all.map(\.tool) == ["1", "2", "3", "3"] && report.moved == 3, "live \(live.all.map(\.tool))")
+
+        // Mail says yes but nothing leaves its mailbox: the next chunk is never sent.
+        calls = Calls()
+        let stuck = (0..<40).map { message(702, id: "<m702@example.test>").at(box: "Box \($0)") }
+        report = await MailMover(run: pretend(calls), mailIsRunning: { true }).move(stuck, mayStartMail: false)
+        expect(calls.all.count == 1 && report.unknown == 25 && report.skipped == 15 && report.problem == .notConfirmed,
+               "went on without a confirmed move: \(calls.all.count) \(report.text)")
 
         calls = Calls()
         report = await MailMover(run: pretend(calls), mailIsRunning: { true }).move(many, mayStartMail: false) { _, _ in false }
-        expect(calls.all.count == 1 && report.moved == 100 && report.skipped == 1 && report.problem == .stopped, "stop: \(report.text)")
+        expect(calls.all.count == 1 && report.moved == 25 && report.skipped == 26 && report.problem == .stopped, "stop: \(report.text)")
 
         calls = Calls()
         let mover = MailMover(run: pretend(calls), mailIsRunning: { true })
@@ -461,7 +510,7 @@ enum Checks {
                 return true
             }
         }.value
-        expect(calls.all.count == 1 && report.moved == 100 && report.problem == .stopped, "cancel: \(report.text)")
+        expect(calls.all.count == 1 && report.moved == 25 && report.problem == .stopped, "cancel: \(report.text)")
     }
 
     static func tool() async {
@@ -470,7 +519,7 @@ enum Checks {
             .exited(status: status, output: CommandOutput(stdout: Data(out.utf8), stderr: Data(error.utf8)))
         }
         func run(_ result: CommandResult) async -> MailMoveReport {
-            await MailMover(run: { _ in result }, mailIsRunning: { true }).move(one, mayStartMail: false)
+            await MailMover(run: { _, _ in result }, mailIsRunning: { true }).move(one, mayStartMail: false)
         }
         for (result, state, problem) in [
             (output(1, "", "execution error: no (-1743)\n"), MailMoveState.skipped(.notTried), MailMoveProblem.permissionRefused),

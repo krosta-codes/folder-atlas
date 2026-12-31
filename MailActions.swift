@@ -396,7 +396,7 @@ struct MailMessageRef: Hashable, Sendable {
 }
 
 enum MailSkipReason: String, Sendable {
-    case invalid, listedTwice, noAccount, noMailbox, noTrash, trashOff, trashErased, inTrash, notFound, different
+    case invalid, listedTwice, noAccount, noMailbox, noTrash, trashOff, trashErased, labelOnly, inTrash, notFound, different
     case refusedByMail, mailError, noAnswer, notTried
 
     var text: String {
@@ -408,6 +408,9 @@ enum MailSkipReason: String, Sendable {
         case .noTrash: return "Mail shows no Trash for this account, so deleting could be final."
         case .trashOff: return "This account does not move deleted messages to Trash, so deleting would be final."
         case .trashErased: return "This account empties its Trash when Mail quits, so deleting would be final."
+        case .labelOnly:
+            return "Mail cannot reach the Trash of this Gmail account. It would only add a label, and the mail would stay in All Mail. "
+                + "In Gmail on the web, open Settings, Labels, and turn on Show in IMAP for Trash (also called Bin). Then quit and reopen Mail."
         case .inTrash: return "Already in Trash or deleted."
         case .notFound: return "The message was not found in this mailbox."
         case .different: return "Another message is stored under this number now."
@@ -438,7 +441,7 @@ enum MailMoveState: Equatable, Sendable {
 }
 
 enum MailMoveProblem: Equatable, Sendable {
-    case permissionRefused, mailNotRunning, timedOut, couldNotRun, failed, stopped
+    case permissionRefused, mailNotRunning, timedOut, couldNotRun, failed, stopped, notConfirmed
 
     var text: String {
         switch self {
@@ -449,6 +452,7 @@ enum MailMoveProblem: Equatable, Sendable {
         case .couldNotRun: return "The request to Mail could not be started."
         case .failed: return "The request to Mail ended with an error."
         case .stopped: return "Stopped."
+        case .notConfirmed: return "Mail took the requests, but the mails still seem to be where they were. Folder Atlas stopped, so nothing more was tried."
         }
     }
 }
@@ -480,6 +484,10 @@ struct MailMoveReport: Equatable, Sendable {
 enum MailMoveScript {
     /// Every decision. It talks to Mail only through the handlers in `mail`, so a test can replace those.
     static let core = #"""
+    -- What was looked up in this run. One run is one small group, so the Trash settings are read again for the next.
+    property knownAccounts : {}
+    property knownBoxes : {}
+
     on run argv
         if item 1 of argv is not "move" then error "unknown request"
         if not my mailRunning() then
@@ -518,6 +526,8 @@ enum MailMoveScript {
                     if errorNumber is -600 or errorNumber is -609 then exit repeat
                 end if
             end try
+            -- One line on the error stream per message, for the counter.
+            log "."
             if item i of states is "noAnswer" or item i of states is "lost" then exit repeat
         end repeat
         repeat with entry in waiting
@@ -546,19 +556,13 @@ enum MailMoveScript {
     end run
 
     on moveOne(wish, i, waiting)
-        set values to my accountValues(acct of wish)
-        if values is {} then return "noAccount"
-        set {movesToTrash, emptiesOnQuit, daysKept} to values
-        if movesToTrash is not true then return "trashOff"
-        if emptiesOnQuit is not false or daysKept is 0 then return "trashErased"
-        set trashBoxes to my trashBoxesOf(acct of wish)
-        if (count of trashBoxes) is 0 then return "noTrash"
-        set theBox to my findMailbox(acct of wish, parts of wish)
+        set theAccount to my accountOf(acct of wish)
+        if refusal of theAccount is not "" then return refusal of theAccount
+        set trashBoxes to trashBoxes of theAccount
+        if not gmailTrash of theAccount and (gmail of theAccount or my isGmailFolder(item 1 of parts of wish)) then return "labelOnly"
+        set theBox to my boxOf(acct of wish, parts of wish)
         if theBox is {} then return "noMailbox"
-        set boxName to my mailboxName(item 1 of theBox)
-        repeat with trashBox in trashBoxes
-            if boxName is my mailboxName(contents of trashBox) then return "inTrash"
-        end repeat
+        if (trashNames of theAccount) contains (item 2 of theBox) then return "inTrash"
         set found to my findMessage(item 1 of theBox, num of wish)
         if found is {} then return "notFound"
         set theMessage to item 1 of found
@@ -576,6 +580,53 @@ enum MailMoveScript {
         set end of waiting to {i, theMessage, trashBoxes, mid of wish, countBefore, complained}
         return "unknown"
     end moveOne
+
+    on accountOf(accountID)
+        repeat with entry in knownAccounts
+            if acct of entry is accountID then return contents of entry
+        end repeat
+        set entry to {acct:accountID, refusal:"", trashBoxes:{}, trashNames:{}, gmail:false, gmailTrash:false}
+        set values to my accountValues(accountID)
+        if values is {} then
+            set refusal of entry to "noAccount"
+        else
+            set {movesToTrash, emptiesOnQuit, daysKept} to values
+            if movesToTrash is not true then
+                set refusal of entry to "trashOff"
+            else if emptiesOnQuit is not false or daysKept is 0 then
+                set refusal of entry to "trashErased"
+            else
+                set boxes to my trashBoxesOf(accountID)
+                if (count of boxes) is 0 then set refusal of entry to "noTrash"
+                repeat with trashBox in boxes
+                    set end of trashNames of entry to my mailboxName(contents of trashBox)
+                    if my isGmailFolder(my containerName(contents of trashBox)) then set gmailTrash of entry to true
+                end repeat
+                set trashBoxes of entry to boxes
+                set gmail of entry to my isGmail(accountID)
+            end if
+        end if
+        set end of knownAccounts to entry
+        return entry
+    end accountOf
+
+    -- Gmail's real Trash sits in this folder. Elsewhere it is a label, and "deleted" mail stays in All Mail.
+    on isGmailFolder(folderName)
+        return folderName is "[Gmail]" or folderName is "[Google Mail]"
+    end isGmailFolder
+
+    on boxOf(accountID, parts)
+        considering case, diacriticals, hyphens, punctuation and white space
+            repeat with entry in knownBoxes
+                if acct of entry is accountID and parts of entry is parts then return found of entry
+            end repeat
+        end considering
+        set theBox to my findMailbox(accountID, parts)
+        if theBox is {} then return {}
+        set found to {item 1 of theBox, my mailboxName(item 1 of theBox)}
+        set end of knownBoxes to {acct:accountID, parts:parts, found:found}
+        return found
+    end boxOf
 
     on sameMessage(actual, expected)
         considering case, diacriticals, hyphens, punctuation and white space
@@ -614,6 +665,36 @@ enum MailMoveScript {
         end timeout
         return matches
     end trashBoxesOf
+
+    on isGmail(accountID)
+        with timeout of 60 seconds
+            tell application id "com.apple.mail"
+                try
+                    set serverName to server name of (first account whose id is accountID)
+                    return serverName ends with "gmail.com" or serverName ends with "googlemail.com"
+                on error errorText number errorNumber
+                    -- Some kinds of account have no server name. No answer at all is something else.
+                    if errorNumber is in {-1743, -1712, -600, -609} then error errorText number errorNumber
+                    return false
+                end try
+            end tell
+        end timeout
+    end isGmail
+
+    on containerName(theBox)
+        with timeout of 60 seconds
+            tell application id "com.apple.mail"
+                try
+                    set outer to name of container of theBox
+                    if outer is missing value then return ""
+                    return outer
+                on error errorText number errorNumber
+                    if errorNumber is in {-1743, -1712, -600, -609} then error errorText number errorNumber
+                    return ""
+                end try
+            end tell
+        end timeout
+    end containerName
 
     on findMailbox(accountID, parts)
         with timeout of 60 seconds
@@ -698,9 +779,11 @@ enum MailMoveScript {
 }
 
 struct MailMover: Sendable {
-    typealias Runner = @Sendable (CommandInvocation) async -> CommandResult
+    /// The second value takes the number of messages handled so far in this call.
+    typealias Runner = @Sendable (CommandInvocation, @escaping @Sendable (Int) -> Void) async -> CommandResult
 
-    static let chunkSize = 100
+    /// Small, so that Stop acts soon, Trash settings are read again often, and a Mac that sleeps loses little.
+    static let chunkSize = 25
     static let trashNames: Set<String> = ["trash", "deleted messages", "deleted items", "bin", "deleted", "papierkorb",
                                           "gelöschte elemente", "gelöschte objekte", "corbeille", "papelera"]
 
@@ -709,10 +792,10 @@ struct MailMover: Sendable {
 
 #if HEALTH_TEST
     /// Test builds never send an Apple event through the shared instance.
-    static let shared = MailMover(run: { _ in .couldNotLaunch }, mailIsRunning: { false })
+    static let shared = MailMover(run: { _, _ in .couldNotLaunch }, mailIsRunning: { false })
 #else
     static let shared = MailMover(
-        run: { await SystemCommand.run($0, timeout: .seconds(600)) },
+        run: { await SystemCommand.run($0, timeout: .seconds(600), onErrorLines: $1) },
         mailIsRunning: { !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.mail").isEmpty })
 #endif
 
@@ -751,7 +834,8 @@ struct MailMover: Sendable {
     }
 
     /// Call only after the person has confirmed. `mayStartMail` is true only when they were told Mail will open.
-    /// `progress` runs after each chunk with the number handled; returning false stops before the next one.
+    /// `progress` runs with the number handled, for each message and after each chunk. Returning false after a
+    /// chunk stops before the next one. A chunk in which Mail took requests but nothing moved also ends it.
     /// Cancelling the task also stops between chunks, never inside one.
     func move(_ messages: [MailMessageRef], mayStartMail: Bool,
               progress: @Sendable (_ done: Int, _ total: Int) async -> Bool = { _, _ in true }) async -> MailMoveReport {
@@ -777,12 +861,23 @@ struct MailMover: Sendable {
             let chunk = Array(wanted[start..<min(start + Self.chunkSize, wanted.count)])
             let invocation = Self.invocation(chunk.map { messages[$0] }, mayStartMail: mayStartMail)
             // Its own task, so cancelling does not end the tool in the middle of a chunk.
-            let result = await Task { [run] in await run(invocation) }.value
+            let (ticks, feed) = AsyncStream.makeStream(of: Int.self, bufferingPolicy: .bufferingNewest(1))
+            let work = Task { [run] in
+                let result = await run(invocation) { feed.yield($0) }
+                feed.finish()
+                return result
+            }
+            for await handled in ticks { _ = await progress(done + min(handled, chunk.count), messages.count) }
+            let result = await work.value
             let (states, problem) = Self.read(result, count: chunk.count)
             for (position, index) in chunk.enumerated() { report.results[index].state = states[position] }
             done += chunk.count
             if let problem {
                 report.problem = problem
+                break
+            }
+            if states.contains(.unknown), !states.contains(.moved), !states.contains(.accepted) {
+                report.problem = .notConfirmed
                 break
             }
             if !(await progress(done, messages.count)) {

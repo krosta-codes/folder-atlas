@@ -451,7 +451,7 @@ struct EmailAsked: Equatable, Sendable {
     }
 
     private func step(_ handled: Int) -> Bool {
-        mailsHandled = handled
+        mailsHandled = max(mailsHandled, handled)
         return !stopping
     }
 
@@ -831,9 +831,10 @@ struct EmailCleanupPane: View {
             heading("Moving mails to Trash…")
             ProgressView(value: Double(model.mailsHandled), total: Double(max(1, model.mailsToHandle)))
                 .tint(.teal).accessibilityLabel("Moving mails")
-            quiet("\(model.mailsHandled.formatted()) of \(EmailCleanupModel.some(model.mailsToHandle, "mail")) handled. Mail works in groups, so this moves in steps.")
+            quiet("\(model.mailsHandled.formatted()) of \(EmailCleanupModel.some(model.mailsToHandle, "mail")) handled.")
+            quiet("Keep Mail open. If you close the lid or the Mac sleeps, this pauses and goes on when the Mac is awake.")
             if model.stopping {
-                text("Stopping after the current group. Mails already moved stay in Trash.")
+                text("Stopping after the current group of up to \(MailMover.chunkSize). Mails already moved stay in Trash.")
             } else {
                 Button("Stop") { model.stopMoving() }.accessibilityLabel("Stop moving after the current group")
             }

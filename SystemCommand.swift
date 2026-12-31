@@ -134,9 +134,11 @@ enum SystemCommand {
 
     /// Runs a tool without a shell. `timeout` and cancelling the task end the tool and everything it started
     /// in its process group. `outputLimit` applies to each stream; the rest is read and thrown away.
+    /// `onErrorLines` gets the number of lines on the error stream so far, as they arrive.
     static func run(_ invocation: CommandInvocation, timeout: Duration, outputLimit: Int = defaultOutputLimit,
-                    environment extra: [String: String] = [:]) async -> CommandResult {
-        let child = ChildProcess(invocation, environment: environment(adding: extra), limit: outputLimit)
+                    environment extra: [String: String] = [:],
+                    onErrorLines: (@Sendable (Int) -> Void)? = nil) async -> CommandResult {
+        let child = ChildProcess(invocation, environment: environment(adding: extra), limit: outputLimit, onErrorLines: onErrorLines)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { child.start(timeout: timeout, continuation: $0) }
         } onCancel: {
@@ -196,8 +198,11 @@ private final class ChildProcess: @unchecked Sendable {
     private var stopped: CommandResult?
     private var cancelled = false
     private var buffer = [UInt8](repeating: 0, count: 65536)
+    private let onErrorLines: (@Sendable (Int) -> Void)?
+    private var errorLines = 0
 
-    init(_ invocation: CommandInvocation, environment: [String: String], limit: Int) {
+    init(_ invocation: CommandInvocation, environment: [String: String], limit: Int, onErrorLines: (@Sendable (Int) -> Void)? = nil) {
+        self.onErrorLines = onErrorLines
         self.invocation = invocation
         self.environment = environment
         self.limit = max(0, limit)
@@ -279,6 +284,13 @@ private final class ChildProcess: @unchecked Sendable {
         let count = Darwin.read(descriptors[index], &buffer, buffer.count)
         if count > 0 {
             append(count, to: index == 0 ? \.stdout : \.stderr)
+            if index == 1, let onErrorLines {
+                let new = buffer[0..<count].count { $0 == UInt8(ascii: "\n") }
+                if new > 0 {
+                    errorLines += new
+                    onErrorLines(errorLines)
+                }
+            }
             return true
         }
         if count == -1 && (errno == EAGAIN || errno == EINTR) { return false }

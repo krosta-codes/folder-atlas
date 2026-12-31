@@ -61,7 +61,7 @@ final class Fake: @unchecked Sendable {
 
     /// The real mover with a pretend script runner, so its refusals and texts are the real ones.
     private var mover: MailMover {
-        MailMover(run: { invocation in
+        MailMover(run: { invocation, _ in
             self.note("script")
             await self.duringMove?()
             try? await Task.sleep(for: .milliseconds(20))
@@ -486,9 +486,9 @@ func sample() -> MailScan {
         many.fake.duringMove = { @Sendable [weak model2] in await model2?.stopMoving() }
         await model2.confirmMove()
         expect(many.fake.count("script") == 1, "a chunk after Stop")
-        expect(model2.moveOutcome?.counts == [.moved: 100, .notMoved: 150] && model2.moveOutcome?.problem == "Stopped.",
+        expect(model2.moveOutcome?.counts == [.moved: 25, .notMoved: 225] && model2.moveOutcome?.problem == "Stopped.",
                "stopped: \(String(describing: model2.moveOutcome))")
-        expect(model2.senders.first?.count == 150 && model2.mailsHandled == 100, "after Stop")
+        expect(model2.senders.first?.count == 225 && model2.mailsHandled == 25, "after Stop")
     }
 
     @MainActor static func large() async {
