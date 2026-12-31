@@ -14,6 +14,7 @@ extension View {
 /// All motion of the app. Everything here ends by itself: an open window that nobody touches draws nothing.
 @MainActor enum AtlasMotion {
     static let press = Animation.spring(duration: 0.2, bounce: 0.3)
+    static let page = Animation.easeOut(duration: 0.22)
     static let glide = Animation.spring(duration: 0.34, bounce: 0.18)
     static let arrive = Animation.spring(duration: 0.5, bounce: 0.26)
     static let pop = Animation.spring(duration: 0.55, bounce: 0.42)
@@ -36,6 +37,18 @@ extension View {
 
     /// Things further down the page come a little later.
     static func delay(at height: CGFloat) -> Double { min(0.26, max(0, Double(height) / 2200)) }
+}
+
+/// The pages are swapped without any animation, then the new one fades itself in, because two pages fading
+/// through each other cannot be read.
+private struct AtlasPage: ViewModifier {
+    let side: CGFloat
+    @StateObject private var arrival = AtlasFlag()
+    func body(content: Content) -> some View {
+        let here = arrival.on || !AtlasMotion.allowed
+        content.opacity(here ? 1 : 0).offset(x: here ? 0 : side)
+            .onAppear { withAnimation(AtlasMotion.animation(AtlasMotion.page)) { arrival.on = true } }
+    }
 }
 
 private struct AtlasShownKey: EnvironmentKey { static let defaultValue = true }
@@ -137,6 +150,8 @@ private struct AtlasCelebrate: ViewModifier {
 extension View {
     /// Without a delay the height on the page decides, so a page builds up from top to bottom.
     func atlasArrive(after delay: Double? = nil) -> some View { modifier(AtlasArrive(delay: delay)) }
+    /// For a whole page. Give each page its own `id` or its own branch, and no animation around the change.
+    func atlasPage(from side: CGFloat = 0) -> some View { modifier(AtlasPage(side: side)) }
     func atlasHop(_ active: Bool) -> some View { modifier(AtlasHop(active: active)) }
     func atlasHover(_ scale: CGFloat = 1.03) -> some View { modifier(AtlasHover(scale: scale)) }
     func atlasCelebrate(_ tint: Color = .mint) -> some View { modifier(AtlasCelebrate(tint: tint)) }
@@ -144,6 +159,12 @@ extension View {
     @MainActor func atlasRoll<Value: Equatable>(_ value: Value) -> some View {
         contentTransition(AtlasMotion.allowed ? .numericText() : .identity)
             .animation(AtlasMotion.animation(AtlasMotion.glide), value: value)
+    }
+    /// A word such as "Sampling…" is replaced at once, only digits roll.
+    @MainActor func atlasRoll(_ value: String) -> some View {
+        contentTransition(AtlasMotion.allowed ? .numericText() : .identity)
+            .animation(AtlasMotion.animation(AtlasMotion.glide), value: value)
+            .id(value.contains(where: \.isNumber))
     }
     @MainActor func atlasGlide<Value: Equatable>(_ value: Value) -> some View {
         animation(AtlasMotion.animation(AtlasMotion.glide), value: value)

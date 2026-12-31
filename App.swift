@@ -308,6 +308,7 @@ struct Explorer: View {
         let motion: Animation? = reduced || reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled ? nil : AtlasMotion.glide
         HStack(spacing: 0) {
             AtlasRail(model: model, preferences: preferences).studioElement("rail", "Sidebar").disabled(model.smartJob != nil || model.job != nil)
+                .animation(motion, value: model.pane).animation(motion, value: model.tool)
             VStack(spacing: 0) {
                 HStack(spacing: 14) {
                     if model.tool == nil && !model.trail.isEmpty {
@@ -317,8 +318,9 @@ struct Explorer: View {
                     }
                     Image(systemName: model.tool?.icon ?? model.pane.symbol).font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(model.tool == nil ? model.pane.light : .mint).frame(width: 22)
-                        .contentTransition(.symbolEffect(.replace)).accessibilityHidden(true)
+                        .accessibilityHidden(true)
                     StudioText("title." + (model.tool?.rawValue ?? model.pane.rawValue), model.tool?.rawValue ?? model.pane.rawValue).font(.system(size: 18, weight: .semibold, design: .rounded))
+                        .lineLimit(1).fixedSize()
                     Spacer()
                     if model.tool == nil && !model.trail.isEmpty {
                         Button { model.scan(model.trail) } label: { Label("Rescan", systemImage: "arrow.clockwise") }
@@ -350,15 +352,14 @@ struct Explorer: View {
                             AtlasIntro(pane: model.pane, message: model.error, label: "Scan My Mac", action: model.scanMac)
                                 .padding(.bottom, 42)
                         }
-                    }.id(model.tool?.rawValue ?? model.pane.rawValue)
+                    }.atlasPage().id(model.tool?.rawValue ?? model.pane.rawValue)
                         .studioElement("screen." + (model.tool?.rawValue ?? model.pane.rawValue), "Content area")
-                        .transition(motion == nil ? .identity : .opacity.combined(with: .scale(scale: 0.985)))
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background { AtlasBackdrop(pane: model.pane).id(model.pane).transition(.opacity) }
-        .animation(motion, value: model.pane)
-        .animation(motion, value: model.tool)
+        .background {
+            ZStack { AtlasBackdrop(pane: model.pane).id(model.pane).transition(.opacity) }.animation(motion, value: model.pane)
+        }
         .preferredColorScheme(.dark)
         .onAppear { Sentinel.shared.configure(model) }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name("atlasScheduleChanged"))) { _ in

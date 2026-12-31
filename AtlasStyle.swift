@@ -178,6 +178,15 @@ struct AtlasIntro: View {
     }
 }
 
+/// The same weight in every state, so a chosen row never changes its width or breaks its line.
+private struct RailLabel: ViewModifier {
+    let active: Bool
+    func body(content: Content) -> some View {
+        content.font(.system(size: 14, weight: .medium)).foregroundStyle(.white.opacity(active ? 1 : 0.82))
+            .lineLimit(1).minimumScaleFactor(0.9).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 private final class RailHover: ObservableObject { @Published var row: String? }
 
 struct AtlasRail: View {
@@ -206,11 +215,10 @@ struct AtlasRail: View {
                     HStack(spacing: 12) {
                         Image(systemName: pane.symbol).font(.system(size: 16, weight: .medium))
                             .foregroundStyle(pane.light).atlasHop(active).frame(width: 21)
-                        StudioText("sidebar.label." + pane.rawValue, pane.rawValue).font(.system(size: 14, weight: active ? .semibold : .regular))
-                        Spacer()
+                        StudioText("sidebar.label." + pane.rawValue, pane.rawValue).modifier(RailLabel(active: active))
                     }.padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
                         .background {
-                            rowBack(active, pane.rawValue, fill: pane.glow.opacity(0.27), edge: pane.light.opacity(0.28))
+                            rowBack(active, pane.rawValue)
                         }
                 }.buttonStyle(AtlasPress()).accessibilityAddTraits(active ? .isSelected : [])
                     .studioElement("sidebar.tab." + pane.rawValue, pane.rawValue + " tab")
@@ -228,7 +236,7 @@ struct AtlasRail: View {
             shortcut("Caches", "internaldrive", "Library/Caches")
             shortcut("Logs", "doc.text", "Library/Logs")
             shortcut("Downloads", "arrow.down.circle", "Downloads")
-            }.padding(.vertical, 3)
+            }.background(alignment: .topLeading) { marker }.padding(.vertical, 3)
             }.scrollIndicators(.automatic)
             Divider()
             Button {
@@ -254,21 +262,23 @@ struct AtlasRail: View {
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: item.icon).foregroundStyle(Color.mint).atlasHop(active).frame(width: 21)
-                StudioText("sidebar.label." + item.rawValue, item.rawValue).font(.system(size: 14, weight: active ? .semibold : .regular))
-                Spacer()
+                StudioText("sidebar.label." + item.rawValue, item.rawValue).modifier(RailLabel(active: active))
             }.padding(.horizontal, 12).frame(height: 36).contentShape(Rectangle())
-             .background { rowBack(active, item.rawValue, fill: .teal.opacity(0.30), edge: .mint.opacity(0.28)) }
+             .background { rowBack(active, item.rawValue) }
         }.buttonStyle(AtlasPress()).onHover { over(item.rawValue, $0) }.accessibilityAddTraits(active ? .isSelected : []).studioElement("sidebar.tab." + item.rawValue, item.rawValue + " tab")
     }
-    /// One highlight for the whole sidebar, so it travels from row to row.
-    @ViewBuilder private func rowBack(_ active: Bool, _ row: String, fill: Color, edge: Color) -> some View {
-        if active {
-            RoundedRectangle(cornerRadius: 13, style: .continuous).fill(fill)
-                .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(edge))
-                .matchedGeometryEffect(id: "tab", in: highlight)
-        } else if hover.row == row {
-            RoundedRectangle(cornerRadius: 13).fill(.white.opacity(0.08))
-        }
+    /// A row only says where it is. The one highlight behind all rows follows the chosen place.
+    private func rowBack(_ active: Bool, _ row: String) -> some View {
+        RoundedRectangle(cornerRadius: 13, style: .continuous)
+            .fill(.white.opacity(hover.row == row && !active ? 0.08 : 0))
+            .matchedGeometryEffect(id: row, in: highlight)
+    }
+    private var marker: some View {
+        let fill = model.tool == nil ? model.pane.glow.opacity(0.27) : .teal.opacity(0.30)
+        let edge = model.tool == nil ? model.pane.light.opacity(0.28) : .mint.opacity(0.28)
+        return RoundedRectangle(cornerRadius: 13, style: .continuous).fill(fill)
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(edge))
+            .matchedGeometryEffect(id: model.tool?.rawValue ?? model.pane.rawValue, in: highlight, isSource: false)
     }
     private func over(_ row: String, _ inside: Bool) {
         if inside { hover.row = row } else if hover.row == row { hover.row = nil }
@@ -284,7 +294,7 @@ struct AtlasRail: View {
                 Text(label)
                 Spacer()
             }.padding(.horizontal, 12).frame(height: 33).contentShape(Rectangle())
- .background { rowBack(false, path, fill: .clear, edge: .clear) }
+ .background { rowBack(false, path) }
         }.buttonStyle(AtlasPress()).onHover { over(path, $0) }.foregroundStyle(.white.opacity(0.78)).help("Review " + path).studioElement("shortcut." + label, label)
     }
 }

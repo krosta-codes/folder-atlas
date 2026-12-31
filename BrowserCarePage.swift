@@ -807,7 +807,6 @@ struct BrowserCarePane: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .atlasGlide([model.connected, model.question != nil, model.activity != nil, model.entries != nil, model.outcome != nil])
         .background(BrowserCareWindowWatch { model.setWindowShown($0) }.accessibilityHidden(true))
         .onAppear { model.appear() }
         .onDisappear { model.disappear() }
@@ -819,7 +818,7 @@ struct BrowserCarePane: View {
                 .frame(maxWidth: 760, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(24)
-        }.transition(.opacity)
+        }.atlasPage()
     }
 
     private var title: some View {

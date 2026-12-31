@@ -24,7 +24,8 @@ func expect(_ condition: Bool, _ what: String, line: UInt = #line) {
         // It rests at the top of its last breath, so only stillness is compared.
         try await compare("hero", settled: 9.2, same: false) { AtlasHero(symbol: "envelope.open.fill") }
         try await closedPanel()
-        print("PASS motion: off means still, starts hidden, ends on the still picture, then rests, ring fills again with the menu")
+        try await pageChange()
+        print("PASS motion: off means still, starts hidden, ends on the still picture, then rests, no old page behind the new one, ring fills again with the menu")
     }
 
     @MainActor static func compare(_ name: String, settled: Double, same: Bool = true,
@@ -44,6 +45,42 @@ func expect(_ condition: Bool, _ what: String, line: UInt = #line) {
         if same { expect(difference(end, target) < 0.5, "\(name): ends \(difference(end, target)) away from the still picture") }
         await moving.wait(0.5)
         expect(difference(moving.pixels(), end) < 0.02, "\(name): still moving")
+        AtlasMotion.testing = false
+    }
+
+    /// Red page to blue page, with quick changes back and forth. The two never mix.
+    @MainActor static func pageChange() async throws {
+        AtlasMotion.testing = true
+        final class Pages: ObservableObject { @Published var number = 0 }
+        struct Holder: View {
+            @ObservedObject var pages: Pages
+            var body: some View {
+                ZStack {
+                    Group { if pages.number.isMultiple(of: 2) { Color(red: 1, green: 0, blue: 0) } else { Color(red: 0, green: 0, blue: 1) } }
+                        .atlasPage().id(pages.number)
+                }
+            }
+        }
+        let pages = Pages(), stage = Stage(Holder(pages: pages))
+        await stage.wait(0.5)
+        // The display's colours: a pure red page also has some blue in it.
+        let blueInRed = stage.middle().1 / stage.middle().0
+        pages.number = 1
+        await stage.wait(0.5)
+        let redInBlue = stage.middle().0 / stage.middle().1
+        var between = 0
+        for number in 2...7 {
+            pages.number = number
+            for _ in 0..<4 {
+                await stage.wait(0.03)
+                let (red, blue) = stage.middle()
+                expect(number.isMultiple(of: 2) ? blue - red * blueInRed < 0.03 : red - blue * redInBlue < 0.03, "page \(number): old page visible, red \(red), blue \(blue)")
+                if max(red, blue) > 0.03, max(red, blue) < 0.9 { between += 1 }
+            }
+        }
+        expect(between > 0, "the page appears without a fade")
+        await stage.wait(0.8)
+        expect(stage.middle().1 > 0.9, "the last page is not fully shown")
         AtlasMotion.testing = false
     }
 
@@ -98,6 +135,12 @@ func expect(_ condition: Bool, _ what: String, line: UInt = #line) {
     func pixels() -> [UInt8] {
         let image = image()
         return Array(UnsafeBufferPointer(start: image.bitmapData!, count: image.bytesPerRow * image.pixelsHigh))
+    }
+    /// Red and blue in the middle, as sRGB from 0 to 1.
+    func middle() -> (Double, Double) {
+        let image = image()
+        let color = image.colorAt(x: image.pixelsWide / 2, y: image.pixelsHigh / 2)?.usingColorSpace(.sRGB)
+        return (Double(color?.redComponent ?? -1), Double(color?.blueComponent ?? -1))
     }
     func save(_ name: String) {
         try? image().representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: ".build/motion-\(name).png"))

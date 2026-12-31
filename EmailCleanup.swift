@@ -550,9 +550,7 @@ struct EmailCleanupPane: View {
                 page { title; start }
             }
         }
-        .transition(.opacity)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .atlasGlide([model.activity == .moving, model.activity == .reading, model.pendingMove != nil, model.scan != nil, model.moveOutcome != nil])
     }
 
     private func page(@ViewBuilder _ content: () -> some View) -> some View {
@@ -561,7 +559,7 @@ struct EmailCleanupPane: View {
                 .frame(maxWidth: 760, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(24)
-        }
+        }.atlasPage()
     }
 
     private var title: some View {

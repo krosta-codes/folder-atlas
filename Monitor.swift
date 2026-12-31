@@ -126,14 +126,11 @@ struct MonitorPanel: View {
             if let model = navigation.detail {
                 MonitorDetail(model: model, live: live, maxHeight: maxHeight,
                               back: navigation.close, reviewStorage: reviewStorage)
-                    .id(ObjectIdentifier(model))
-                    .transition(.opacity.combined(with: .offset(x: 26)))
+                    .atlasPage(from: 26).id(ObjectIdentifier(model))
             } else {
-                dashboard.transition(.opacity.combined(with: .offset(x: -26)))
+                dashboard.atlasPage(from: -26)
             }
         }
-        // Only while open: closing swaps the content behind the scenes.
-        .animation(navigation.shown ? AtlasMotion.animation(AtlasMotion.glide) : nil, value: navigation.detail.map(ObjectIdentifier.init))
         .environment(\.atlasShown, navigation.shown)
         .background(PanelClose(closed: navigation.close, visible: navigation.visible))
     }
