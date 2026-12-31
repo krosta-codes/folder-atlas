@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Folder Atlas Browser Care",
+  "version": "1.0.0",
+  "description": "Lists, closes and suspends tabs when you ask from Folder Atlas on this Mac.",
+  "minimum_chrome_version": "121",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtjhdIpJmbHWmGW2e5Jo2kORlKZE8i4Ztf5uGCbQjYbZWXekAqVLE//8E24GLZsSJattz249guv6FFPpBg3nJSLh2/DV/6Vc02rhMCkL69kCGIPTJY5x4Po/LUh/4lFESUoLSwQ/wBcVRi3uT5omasS8Y72mRrf9YzmQm7e0vTHtGdokHrBk/DiA/iTm56Q/UjRFYrsw59NHm4kslp3ozMo9N5KxdmbQcSS43rEwJRDYc0chXz1ukYd7wdW3V3oOr4RABz+NiJYwWQpmmOt4JdStnjL1BLNebnlXWRQ9zQ/06+OfUO0MD4D90qqTXdLdeZXubbhSH68Z+ULEkNVdclQIDAQAB",
+  "permissions": ["tabs", "nativeMessaging"],
+  "incognito": "not_allowed",
+  "background": { "service_worker": "service-worker.js", "type": "module" },
+  "action": {
+    "default_title": "Click to connect to Folder Atlas",
+    "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
+  },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" }
+}
