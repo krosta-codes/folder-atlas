@@ -32,6 +32,16 @@ import Darwin
         let groups = try findDuplicates(files)
         precondition(groups == [[a,b], [d,e]])
         precondition(getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD) == previous)
+        let same = try sameContent(a, b), lastByte = try sameContent(a, c)
+        let absent = try sameContent(a, root.appendingPathComponent("absent"))
+        let symbolic = try sameContent(a, link), throughAlias = try sameContent(a, alias.appendingPathComponent("b"))
+        precondition(same && !lastByte && !absent && !symbolic && !throughAlias)
+        // A longer file that starts with the same bytes is different, in both directions.
+        let longer = root.appendingPathComponent("longer")
+        try (Data(contentsOf: a) + Data([9])).write(to: longer)
+        let prefix = try sameContent(a, longer), reversed = try sameContent(longer, a)
+        precondition(!prefix && !reversed)
+        precondition(getiopolicy_np(IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES, IOPOL_SCOPE_THREAD) == previous)
         var hits = 0
         let again = try findDuplicates(files) { hits += 1 }
         precondition(again == groups && hits >= 5)

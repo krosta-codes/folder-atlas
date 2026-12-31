@@ -93,14 +93,32 @@ private struct Candidate {
 }
 
 // Synchronous so the no-materialization policy stays on this thread throughout.
-func findDuplicates(_ files: [URL], onHit: () -> Void = {}) throws -> [[URL]] {
-    try Task.checkCancellation()
+func withoutMaterializing<T>(_ body: () throws -> T) throws -> T {
     let policy = IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES
     let old = getiopolicy_np(policy, IOPOL_SCOPE_THREAD)
     guard old >= 0, setiopolicy_np(policy, IOPOL_SCOPE_THREAD, IOPOL_MATERIALIZE_DATALESS_FILES_OFF) == 0
     else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
     defer { _ = setiopolicy_np(policy, IOPOL_SCOPE_THREAD, old) }
+    return try body()
+}
 
+/// Reads both files completely, never from the hash cache. False when either one is not a
+/// readable local file, or changes while it is read. Two names of one file also compare equal.
+func sameContent(_ first: URL, _ second: URL) throws -> Bool {
+    try withoutMaterializing {
+        try Task.checkCancellation()
+        guard let a = Candidate(first), let b = Candidate(second),
+              a.snapshot.st_size == b.snapshot.st_size else { return false }
+        return try a.equal(to: b)
+    }
+}
+
+func findDuplicates(_ files: [URL], onHit: () -> Void = {}) throws -> [[URL]] {
+    try withoutMaterializing { try duplicateGroups(files, onHit: onHit) }
+}
+
+private func duplicateGroups(_ files: [URL], onHit: () -> Void) throws -> [[URL]] {
+    try Task.checkCancellation()
     var sizes: [off_t: [Candidate]] = [:]
     var identities = Set<String>()
     for url in files {
