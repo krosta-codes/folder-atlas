@@ -180,9 +180,10 @@ private final class AtlasLifecycle: NSObject, NSApplicationDelegate {
     }
     var moving: Bool { cleanup.moving != nil || duplicates.moving != nil }
     var busy: Bool { moving || MaintenanceModel.shared.running != nil || duplicates.planning || PhotoReview.moves > 0 || smartJob != nil || job != nil || cleanup.job != nil || duplicates.job != nil }
-    /// Installing over the app waits for scans, moves, Homebrew and startup changes. Scans do not wait for the last two.
+    /// Installing over the app waits for everything that writes. Scans wait only for `busy`.
     var blocksInstall: Bool {
         busy || Sentinel.shared.running != nil || BrewUpdatesModel.shared.running || StartupModel.shared.running != nil
+            || BrowserCleaningModel.shared.running
     }
     @Published var query = ""
     @Published var untouchedOnly = false

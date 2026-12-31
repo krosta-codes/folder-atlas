@@ -214,7 +214,36 @@ func reviewLibrary(kind: String, home: URL) throws -> LibrarySummary {
 
 struct LibraryReviewPane: View {
     let kind: String
-    var body: some View { LibraryContent(kind: kind).id(kind) }
+    var body: some View {
+        if kind == "browser" { BrowserPane() } else { LibraryContent(kind: kind).id(kind) }
+    }
+}
+
+/// Two tabs, because the measured folders and the site list each scroll on their own.
+struct BrowserPane: View {
+    final class Tab: ObservableObject { @Published var sites = false }
+    @StateObject private var tab: Tab
+    private let cleaning: BrowserCleaningModel
+
+    init(tab: Tab = Tab(), cleaning: BrowserCleaningModel? = nil) {
+        _tab = StateObject(wrappedValue: tab)
+        self.cleaning = cleaning ?? .shared
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Picker("Section", selection: $tab.sites) {
+                Text("Storage").tag(false)
+                Text("Cookies and history").tag(true)
+            }.pickerStyle(.segmented).labelsHidden().fixedSize().padding([.horizontal, .top], 24)
+                .studioElement("library.browser.tabs", "Browser tabs")
+            if tab.sites {
+                ScrollView { BrowserCleaningSection(model: cleaning).padding(24) }
+            } else {
+                LibraryContent(kind: "browser")
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
 }
 
 private struct LibraryContent: View {
@@ -222,7 +251,7 @@ private struct LibraryContent: View {
     @StateObject private var model = LibraryState()
     private var style: (String, String, String, Color) {
         switch kind {
-        case "browser": return ("Browser data", "safari.fill", "Compare browser caches and selected history and cookie stores. Manage browsing data inside each browser.", .blue)
+        case "browser": return ("Browser data", "safari.fill", "Compare the size of browser caches, history and cookie stores.", .blue)
         case "mail": return ("Mail attachments", "envelope.fill", "Measure Apple Mail downloads and local attachment folders. Manage attachments in Mail.", .indigo)
         case "models": return ("Local AI models", "cpu.fill", "Find model weights in common local stores. Use each model manager to remove unused downloads.", .purple)
         default: return ("Cloud storage", "icloud.fill", "Compare local storage in iCloud Drive and CloudStorage folders. Online-only placeholders are skipped.", .teal)

@@ -24,6 +24,8 @@ Performance also has four maintenance actions. Each explains its side effect and
 
 Protection lists which apps macOS has on record for Accessibility, Full Disk Access, Input Monitoring, Screen Recording, Camera, Microphone and Automation. Reading the lists needs Full Disk Access and never changes them. Reset runs `tccutil` for one app and one permission after you confirm, then reads the list again. Entries without a valid bundle identifier link to System Settings instead. An unknown list format is shown as not readable.
 
+Browser Privacy has a second tab, Cookies and history. Show sites reads site names and counts from Chrome, Dia, Edge, Brave, Arc, Vivaldi, Chromium and Firefox. Pick cookies or history per site, then confirm. The browser must be closed. The file is backed up before the change and checked afterwards, and the backup goes back if a check fails. A file with an unknown layout is left alone. The downloads list, bookmarks, passwords, caches and site storage stay. Synced history is not removed from your account. Backups stay for 7 days and are deleted when you next open the tab after that. Restore puts the whole file back. Safari manages its data itself.
+
 Browser Privacy, Mail Attachments and AI Models provide inventory and limited single-file Trash actions. Review carefully. Cloud Storage can request removal of a downloaded iCloud copy after checking sync status. The cloud original stays in iCloud.
 
 The assistant works offline by default. AI_PROVIDER optionally selects a model. See [.env.example](../.env.example) for variable names. Supply settings through the launch environment. A configured external provider receives your question and summary counts and sizes. Avoid including private details.

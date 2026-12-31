@@ -1,4 +1,4 @@
-// sources: BrowserCleaning.swift BrowserData.swift AtlasPanel.swift
+// sources: BrowserCleaning.swift BrowserData.swift AtlasPanel.swift LibraryReview.swift Scan.swift Cloud.swift Targeted.swift
 import AppKit
 import SwiftUI
 
@@ -328,6 +328,33 @@ func backup(_ name: String, _ kind: BrowserDataKind, sites: Int) -> BrowserBacku
         }
     }
 
+    /// The whole page at the size it has in the smallest window.
+    @MainActor static func page(_ model: BrowserCleaningModel) async throws {
+        for sites in [false, true] {
+            let tab = BrowserPane.Tab()
+            tab.sites = sites
+            let size = CGSize(width: 643, height: 590)
+            let host = NSHostingView(rootView: BrowserPane(tab: tab, cleaning: model)
+                .background(Color(red: 0.044, green: 0.061, blue: 0.125)).environment(\.colorScheme, .dark))
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: [.borderless],
+                                  backing: .buffered, defer: false)
+            window.appearance = NSAppearance(named: .darkAqua)
+            // The window decides the size, as in the app.
+            host.sizingOptions = []
+            window.contentView = host
+            host.frame = CGRect(origin: .zero, size: size)
+            for _ in 0..<15 {
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let image = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: image)
+            try image.representation(using: .png, properties: [:])!
+                .write(to: URL(fileURLWithPath: ".build/browser-page-\(sites ? "sites" : "storage").png"))
+            window.contentView = nil
+        }
+    }
+
     @MainActor static func pictures() async throws {
         let backups = [backup("a", .cookies, sites: 3), backup("b", .history, sites: 0)]
         let rig = Rig(backups: backups)
@@ -346,6 +373,7 @@ func backup(_ name: String, _ kind: BrowserDataKind, sites: Int) -> BrowserBacku
         try await picture(model, "selection")
         model.filter = ""
         for number in 1...9 { await rig.pick("garden\(number).example", [.cookies]) }
+        try await page(model)
         model.ask()
         try await picture(model, "confirm")
         await model.confirmRemoval()

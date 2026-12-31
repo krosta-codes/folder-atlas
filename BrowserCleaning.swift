@@ -539,9 +539,11 @@ struct BrowserCleaningSection: View {
             HStack {
                 Text("Backups").font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button(model.showsBackups ? "Hide" : "Show \(BrowserCleaningModel.some(model.backups.count, "backup"))") {
-                    model.showsBackups.toggle()
-                }.accessibilityLabel(model.showsBackups ? "Hide backups" : "Show \(model.backups.count) backups")
+                if model.pendingRestore == nil {
+                    Button(model.showsBackups ? "Hide" : "Show \(BrowserCleaningModel.some(model.backups.count, "backup"))") {
+                        model.showsBackups.toggle()
+                    }.accessibilityLabel(model.showsBackups ? "Hide backups" : "Show \(model.backups.count) backups")
+                }
             }
             note("Made before each change and kept for 7 days.")
             if model.activity == .restoring { progress("Restoring…") }

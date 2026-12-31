@@ -1,4 +1,4 @@
-// sources: Scan.swift Cloud.swift Targeted.swift LibraryReview.swift
+// sources: Scan.swift Cloud.swift Targeted.swift LibraryReview.swift BrowserCleaning.swift BrowserData.swift AtlasPanel.swift
 import Foundation
 import Darwin
 
