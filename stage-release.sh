@@ -12,6 +12,7 @@ mkdir -p .build
 stage=$(mktemp -d .build/release.XXXXXXXX)
 ditto "$app" "$stage/$app"
 cd "$stage"
+codesign --force --timestamp --options runtime --identifier local.folderatlas.browsercare --sign "$DEVELOPER_ID_APPLICATION" "$app/Contents/Helpers/BrowserCareHost"
 cat > app.entitlements <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict><key>com.apple.security.automation.apple-events</key><true/></dict></plist>

@@ -85,11 +85,16 @@ for source in *.swift; do
     [ "$source" = Glyph.swift ] || set -- "$@" "$source"
 done
 swiftc -I .build -L .build -lInterfaceStudio -O "$@" -o "$app/Contents/MacOS/FolderAtlas"
+# The helper Chrome starts for Browser Care, and the extension to load. Its tests stay out of the app.
+mkdir -p "$app/Contents/Helpers" "$app/Contents/Resources/browser-care"
+swiftc -O BrowserCareLink.swift host/main.swift -o "$app/Contents/Helpers/BrowserCareHost"
+cp -R browser-care/manifest.json browser-care/protocol.js browser-care/service-worker.js browser-care/icons "$app/Contents/Resources/browser-care/"
 # Signing identity: ATLAS_SIGN_IDENTITY, else the first line of the ignored .sign-identity, else ad hoc.
 identity=${ATLAS_SIGN_IDENTITY-}
 if [ -z "${ATLAS_SIGN_IDENTITY+set}" ] && [ -f .sign-identity ]; then
     read -r identity < .sign-identity || :
 fi
 # codesign repeats the identity in its errors, so its output is not shown.
+codesign --force --sign "${identity:--}" --identifier local.folderatlas.browsercare "$app/Contents/Helpers/BrowserCareHost" >/dev/null 2>&1 || fail "signing the helper failed, check ATLAS_SIGN_IDENTITY or .sign-identity"
 codesign --force --sign "${identity:--}" "$app" >/dev/null 2>&1 || fail "signing failed, check ATLAS_SIGN_IDENTITY or .sign-identity"
 codesign --verify --strict "$app"
