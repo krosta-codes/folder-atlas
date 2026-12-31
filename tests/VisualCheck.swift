@@ -1,4 +1,4 @@
-// sources: Scan.swift Rules.swift Visual.swift
+// sources: Scan.swift Rules.swift SafeTrash.swift Duplicates.swift KeepOne.swift Review.swift Records.swift Visual.swift
 import Foundation
 import ImageIO
 
@@ -41,7 +41,12 @@ import ImageIO
         let cloud = root.appendingPathComponent("CloudStorage", isDirectory: true)
         try fm.createDirectory(at: cloud, withIntermediateDirectories: false)
         render(cloud.appendingPathComponent("cloud.png"), level: 1)
+        let library = root.appendingPathComponent("Sample.photoslibrary", isDirectory: true)
+        try fm.createDirectory(at: library, withIntermediateDirectories: false)
+        render(library.appendingPathComponent("inside.png"), level: 1)
         let result = try comparePhotos(root)
+        precondition(result.groups[0].allSatisfy { $0.ticket != nil && $0.bytes > 0 && $0.modified != nil && $0.taken == nil })
+        do { _ = try comparePhotos(library); fatalError("A Photos library was compared") } catch is CocoaError {}
         precondition(result.checked == 3 && result.groups.count == 1 && result.groups[0].count == 2)
         let after = try Data(contentsOf: a)
         precondition(before == after)
@@ -50,6 +55,6 @@ import ImageIO
             return try comparePhotos(root)
         }
         do { _ = try await cancelled.value; fatalError("Expected cancellation") } catch is CancellationError {}
-        print("PASS circle bounds, spacing, sort, perceptual match, exclusions, cancellation and original bytes")
+        print("PASS circle bounds, spacing, sort, perceptual match, tickets, exclusions, Photos libraries, cancellation and original bytes")
     }
 }
