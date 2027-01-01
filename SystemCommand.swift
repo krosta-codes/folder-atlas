@@ -60,9 +60,10 @@ enum PrivilegedCommand: Equatable, Sendable {
             end run
             """
         case .rebuildSpotlightIndex:
+            // "/" is only the sealed system volume. Files and their index are on the data volume.
             return """
             on run argv
-            do shell script "/usr/bin/mdutil -E /" with administrator privileges
+            do shell script "/usr/bin/mdutil -E /System/Volumes/Data" with administrator privileges
             end run
             """
         case .thinSnapshots:

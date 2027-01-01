@@ -40,7 +40,7 @@ import Foundation
         func script(_ line: String) -> String { "on run argv\ndo shell script \(line)\(admin)\nend run" }
         let expected: [(PrivilegedCommand, [String])] = [
             (.flushDNS, ["-e", script("\"/usr/bin/dscacheutil -flushcache && /usr/bin/killall -HUP mDNSResponder\"")]),
-            (.rebuildSpotlightIndex, ["-e", script("\"/usr/bin/mdutil -E /\"")]),
+            (.rebuildSpotlightIndex, ["-e", script("\"/usr/bin/mdutil -E /System/Volumes/Data\"")]),
             (.thinSnapshots, ["-e", script("\"/usr/bin/tmutil thinlocalsnapshots / 999999999999 4\"")]),
             (.disableDaemon(label: label), ["-e", script("\"/bin/launchctl disable system/\" & quoted form of (item 1 of argv)"), label]),
             (.enableDaemon(label: label), ["-e", script("\"/bin/launchctl enable system/\" & quoted form of (item 1 of argv)"), label]),

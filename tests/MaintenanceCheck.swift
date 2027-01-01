@@ -131,7 +131,7 @@ final class Switch {
         for (action, command, script) in [
             (MaintenanceAction.dns, PrivilegedCommand.flushDNS,
              "do shell script \"/usr/bin/dscacheutil -flushcache && /usr/bin/killall -HUP mDNSResponder\" with administrator privileges"),
-            (.spotlight, .rebuildSpotlightIndex, "do shell script \"/usr/bin/mdutil -E /\" with administrator privileges")] {
+            (.spotlight, .rebuildSpotlightIndex, "do shell script \"/usr/bin/mdutil -E /System/Volumes/Data\" with administrator privileges")] {
             fake.asked = []
             fake.answer = Fake.exit(0)
             await model.confirm()
