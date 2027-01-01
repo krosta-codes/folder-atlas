@@ -1003,6 +1003,36 @@ struct MailHeader {
         return target
     }
 
+    /// The words of each result, split at semicolons. Some servers write values in quotes, which are taken off.
+    /// A separator inside quotes does not count, and a value whose quote never ends is dropped.
+    private static func results(_ value: String) -> [[String]] {
+        var found: [[String]] = [[]]
+        var word = "", quoted = false, escaped = false
+        func finish() {
+            if !word.isEmpty { found[found.count - 1].append(word) }
+            word = ""
+        }
+        for character in value {
+            if escaped {
+                word.append(character)
+                escaped = false
+            } else if quoted, character == "\\" {
+                escaped = true
+            } else if character == "\"" {
+                quoted.toggle()
+            } else if !quoted, character == ";" {
+                finish()
+                found.append([])
+            } else if !quoted, character.isWhitespace {
+                finish()
+            } else {
+                word.append(character)
+            }
+        }
+        if !quoted { finish() }
+        return found
+    }
+
     private var dkim: MailDKIM {
         func tags(_ text: String) -> [String: String] {
             var result: [String: String] = [:]
@@ -1023,9 +1053,7 @@ struct MailHeader {
             }
         }
         var facts = MailDKIM(signatureCoversUnsubscribe: !covering.isEmpty)
-        for result in text("authentication-results")?.lowercased().split(separator: ";") ?? [] {
-            let words = result.split(whereSeparator: \.isWhitespace)
-            guard words.first == "dkim=pass" else { continue }
+        for words in Self.results(text("authentication-results")?.lowercased() ?? "") where words.first == "dkim=pass" {
             for word in words {
                 if word.hasPrefix("header.d="), covering.contains(String(word.dropFirst(9))) { facts.serverReportedPass = true }
                 if word.hasPrefix("header.i="), let domain = word.split(separator: "@").last,

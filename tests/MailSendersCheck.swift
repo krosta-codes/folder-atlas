@@ -150,6 +150,36 @@ func borderChecks() {
            "missing empty line")
 }
 
+// MARK: - What the receiving server said about the signature
+
+func signatureChecks() {
+    func passed(_ result: String) -> Bool? {
+        MailHeader(Array("""
+            List-Unsubscribe: <https://list.example/u>
+            List-Unsubscribe-Post: List-Unsubscribe=One-Click
+            DKIM-Signature: v=1; d=list.example; h=from:list-unsubscribe:list-unsubscribe-post; b=abc
+            Authentication-Results: \(result)
+
+            """.utf8)).unsubscribe?.dkim.serverReportedPass
+    }
+    for good in ["r.example; dkim=pass header.d=list.example",
+                 "r.example; dmarc=pass (p=NONE) header.from=\"list.example\"; dkim=pass header.d=\"list.example\" header.s=\"k\"; spf=pass",
+                 "r.example; dkim=pass header.i=@list.example header.s=k",
+                 "r.example; dkim=pass header.i=\"news@list.example\""] {
+        expect(passed(good) == true, "reported pass: \(good)")
+    }
+    for bad in ["r.example; dkim=fail header.d=\"list.example\"",
+                "r.example; dkim=pass header.d=\"other.example\"",
+                "r.example; dkim=pass header.d=\"list.example.other.example\"",
+                "r.example; dkim=none; spf=pass smtp.mailfrom=\"x; dkim=pass header.d=list.example\"",
+                "r.example; dkim=none; spf=pass smtp.mailfrom=\"x; dkim=pass header.d=list.example ;\"",
+                "r.example; dkim=none; spf=pass smtp.mailfrom=\"x\\\"; dkim=pass header.d=list.example ;\"",
+                "r.example; dkim=pass reason=\"x header.d=list.example y\" header.d=other.example",
+                "r.example; dkim=pass header.d=\"list.example"] {
+        expect(passed(bad) == false, "no reported pass: \(bad)")
+    }
+}
+
 // MARK: - A whole tree
 
 func treeChecks() async throws {
@@ -405,6 +435,7 @@ func indexChecks() async throws {
     static func main() async throws {
         defer { try? fm.removeItem(at: base) }
         parserChecks()
+        signatureChecks()
         borderChecks()
         try await treeChecks()
         try await indexChecks()
