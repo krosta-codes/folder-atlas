@@ -216,7 +216,8 @@ enum CleaningText {
             case .sleep: "Ended early because the Mac or its display went to sleep."
             case .screenLock: "Ended early because the screen was locked or the user was switched."
             case .displayChange: "Ended early because a display was connected, removed or changed."
-            case .tapDisabled: "Ended early because macOS stopped the input lock, or another app turned on secure keyboard entry."
+            case .tapDisabled: "Ended early because macOS stopped the input lock."
+            case .secureInput: "Ended early because another app kept secure keyboard entry on, so keys could no longer be blocked. Close its password field and try again."
             case .appQuit: "Ended early because Folder Atlas was quitting."
             }
         }

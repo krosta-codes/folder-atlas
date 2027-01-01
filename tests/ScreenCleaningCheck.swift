@@ -267,7 +267,7 @@ let commandEscape = key(E.keyDown, 53, .maskCommand)
     }
 
     @MainActor static func reasons() async {
-        for reason: ScreenCleaningExit in [.sleep, .screenLock, .displayChange, .appQuit, .tapDisabled] {
+        for reason: ScreenCleaningExit in [.sleep, .screenLock, .displayChange, .appQuit, .tapDisabled, .secureInput] {
             let system = FakeSystem()
             let model = started(system)
             system.interrupt!(reason)
@@ -357,10 +357,42 @@ let commandEscape = key(E.keyDown, 53, .maskCommand)
 
         let secure = FakeSystem()
         let other = started(secure)
-        secure.secure = true
+        func look(_ on: Bool, _ seconds: TimeInterval = 1) {
+            secure.secure = on
+            secure.advance(seconds)
+            secure.tick!()
+        }
+        // A short one is ridden out, with the lock still in place, and a break starts the count again.
+        for on in [true, true, false, true, true, false] {
+            look(on)
+            precondition(other.state.isRunning && secure.taps[0].releases.value == 0, "a short secure input ended the session")
+            precondition(secure.taps[0].swallow(ScreenCleaningInput(type: E.leftDown)), "clicks passed during secure input")
+            _ = secure.taps[0].swallow(ScreenCleaningInput(type: E.leftUp))
+        }
+        precondition(other.remaining == 54, "countdown stood still: \(other.remaining)")
+        look(true)
+        look(true)
+        look(true, 0.9)
+        precondition(other.state == .leftEarly(.secureInput), "lasting secure input: \(other.state)")
+        clean(secure, "secure input during a session")
+        // The count does not carry over into the next session.
+        secure.secure = false
+        other.start(.halfMinute)
+        look(true)
+        precondition(other.state.isRunning, "old secure input counted in a new session")
+        // A lost tap still ends at once, and the full time still ends as finished.
+        secure.taps[1].disable()
         secure.tick!()
         precondition(other.state == .leftEarly(.tapDisabled))
-        clean(secure, "secure input during a session")
+        let last = FakeSystem()
+        let full = started(last, .halfMinute)
+        last.advance(29.5)
+        last.secure = true
+        last.tick!()
+        last.advance(0.5)
+        last.tick!()
+        precondition(full.state == .finished, "secure input at the very end: \(full.state)")
+        clean(last, "secure input at the end")
     }
 
     @MainActor static func unlocked() async {

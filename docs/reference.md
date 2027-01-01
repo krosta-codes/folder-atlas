@@ -66,7 +66,7 @@ Developer measures common tool stores. Review old Xcode caches, preview Homebrew
 
 ## Screen Cleaning
 
-Screen Cleaning turns every display black for 30 seconds, one minute or two minutes. With Accessibility access it also blocks keys, clicks and scrolling. Without it, or while another app uses secure keyboard entry, only the displays go black and the page says so. Cmd+Esc stops it. It also ends when the time is up, the Mac sleeps, the screen locks, a display changes or Folder Atlas quits. The lock belongs to the running app, so it is gone if the app crashes or is force quit. Some trackpad gestures, the power button and Touch ID are not blocked. The menu bar entry opens the page and starts nothing. An optional weekly or monthly reminder is delivered by macOS.
+Screen Cleaning turns every display black for 30 seconds, one minute or two minutes. With Accessibility access it also blocks keys, clicks and scrolling. Without it, or while another app uses secure keyboard entry, only the displays go black and the page says so. Cmd+Esc stops it. It also ends when the time is up, the Mac sleeps, the screen locks, a display changes or Folder Atlas quits. If another app turns on secure keyboard entry during a session, for example a browser loading a page with a password field, the screen stays black for up to about two seconds of it and then the session ends. Clicks stay blocked in that time, keys may not. The lock belongs to the running app, so it is gone if the app crashes or is force quit. Some trackpad gestures, the power button and Touch ID are not blocked. The menu bar entry opens the page and starts nothing. An optional weekly or monthly reminder is delivered by macOS.
 
 ## Navigation
 

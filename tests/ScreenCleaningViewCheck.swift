@@ -159,7 +159,8 @@ final class FakeSystem: ScreenCleaningSystem, @unchecked Sendable {
             ("app quit", true, .leftEarly(.appQuit), { $0.system.interrupt?(.appQuit) }),
             ("tap disabled", true, .leftEarly(.tapDisabled),
              { _ = $0.system.swallow?(ScreenCleaningInput(type: ScreenCleaningEvents.tapDisabledByTimeout)) }),
-            ("secure input", true, .leftEarly(.tapDisabled), { $0.system.secure = true; $0.system.second?() }),
+            ("secure input", true, .leftEarly(.secureInput),
+             { rig in rig.system.secure = true; for _ in 0..<3 { rig.system.time += 1; rig.system.second?() } }),
             ("unlocked countdown", false, .finished, { $0.system.time += 61; $0.system.second?() }),
             ("unlocked sleep", false, .leftEarly(.sleep), { $0.system.interrupt?(.sleep) }),
         ]
@@ -427,11 +428,11 @@ final class FakeSystem: ScreenCleaningSystem, @unchecked Sendable {
         early.owner.session.leave()
         try await page(early, "page-early")
 
-        for exit in [ScreenCleaningExit.user, .sleep, .screenLock, .displayChange, .tapDisabled, .appQuit] {
+        for exit in [ScreenCleaningExit.user, .sleep, .screenLock, .displayChange, .tapDisabled, .secureInput, .appQuit] {
             expect(CleaningText.ended(.leftEarly(exit)) != nil, "no text for \(exit)")
         }
-        expect(Set([ScreenCleaningExit.user, .sleep, .screenLock, .displayChange, .tapDisabled, .appQuit]
-            .map { CleaningText.ended(.leftEarly($0))! }).count == 6, "two reasons read the same")
+        expect(Set([ScreenCleaningExit.user, .sleep, .screenLock, .displayChange, .tapDisabled, .secureInput, .appQuit]
+            .map { CleaningText.ended(.leftEarly($0))! }).count == 7, "two reasons read the same")
         expect(Set([nil, .noAccessibility, .secureInput, .tapFailed].map(CleaningText.lock)).count == 4, "lock texts")
         expect(CleaningText.ended(.ready) == nil && CleaningCoverView.clock(120) == "2:00" && CleaningCoverView.clock(7) == "0:07",
                "texts")

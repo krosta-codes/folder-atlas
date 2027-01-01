@@ -26,6 +26,8 @@ enum ScreenCleaningExit: Equatable, Sendable {
     case screenLock
     case displayChange
     case tapDisabled
+    /// Another app kept secure keyboard entry on, so keys no longer reached the lock.
+    case secureInput
     case appQuit
 }
 
@@ -378,6 +380,10 @@ private final class ScreenCleaningLock: Sendable {
     private var lock: ScreenCleaningLock?
     private var current = 0
     private var cleanup: [() -> Void] = []
+    /// When the countdown first saw secure keyboard entry on, without a break since.
+    private var secureSince: TimeInterval?
+    /// Browsers turn it on for a moment when a page with a password field loads, even in the background.
+    private static let secureLimit: TimeInterval = 2
 
     /// `limit` can only shorten sessions, for a first trial run.
     init(system: ScreenCleaningSystem, limit: Int = ScreenCleaningDuration.ceiling) {
@@ -400,6 +406,7 @@ private final class ScreenCleaningLock: Sendable {
         }
         lock = session
         current = id
+        secureSince = nil
         session.armHardStop(TimeInterval(seconds))
         cleanup = [system.interruptions { [weak self] reason in self?.finish(id, .leftEarly(reason)) },
                    system.keepDisplayAwake()]
@@ -437,7 +444,17 @@ private final class ScreenCleaningLock: Sendable {
         guard id == machine.session, case .running(let end, let locked) = machine.state else { return }
         let left = end - system.now()
         if left <= 0 { return finish(id, .finished) }
-        if locked, let lock, !lock.isTapActive || system.isSecureInputOn { return finish(id, .leftEarly(.tapDisabled)) }
+        if locked, let lock {
+            if !lock.isTapActive { return finish(id, .leftEarly(.tapDisabled)) }
+            if system.isSecureInputOn {
+                let since = secureSince ?? system.now()
+                secureSince = since
+                // The timer may fire a little early, so the third look in a row is enough.
+                if system.now() - since >= Self.secureLimit - 0.25 { return finish(id, .leftEarly(.secureInput)) }
+            } else {
+                secureSince = nil
+            }
+        }
         remaining = Int(left.rounded(.up))
     }
 
