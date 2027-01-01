@@ -21,6 +21,9 @@ func expect(_ condition: Bool, _ what: String, line: UInt = #line) {
             Image(systemName: "checkmark.circle.fill").font(.largeTitle).foregroundStyle(.mint).atlasCelebrate()
         }
         try await compare("wiper", settled: 4) { AtlasWiper() }
+        try await compare("menu page", settled: 0.9) {
+            Text("Example").foregroundStyle(.white).padding(30).atlasPage(from: 32, AtlasMotion.drift)
+        }
         // It rests at the top of its last breath, so only stillness is compared.
         try await compare("hero", settled: 9.2, same: false) { AtlasHero(symbol: "envelope.open.fill") }
         try await closedPanel()

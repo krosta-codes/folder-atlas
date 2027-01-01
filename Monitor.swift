@@ -126,9 +126,9 @@ struct MonitorPanel: View {
             if let model = navigation.detail {
                 MonitorDetail(model: model, live: live, maxHeight: maxHeight,
                               back: navigation.close, reviewStorage: reviewStorage)
-                    .atlasPage(from: 26).id(ObjectIdentifier(model))
+                    .atlasPage(from: 32, AtlasMotion.drift).id(ObjectIdentifier(model))
             } else {
-                dashboard.atlasPage(from: -26)
+                dashboard.atlasPage(from: -32, AtlasMotion.drift)
             }
         }
         .environment(\.atlasShown, navigation.shown)
@@ -401,8 +401,8 @@ private struct RightEdge: NSViewRepresentable {
             fade.toValue = 1
             let group = CAAnimationGroup()
             group.animations = [slide, fade]
-            group.duration = 0.22
-            group.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            group.duration = 0.42
+            group.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1, 0.36, 1)
             layer.add(group, forKey: "arrive")
         }
         deinit { observers.forEach(NotificationCenter.default.removeObserver) }

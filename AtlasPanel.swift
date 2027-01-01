@@ -15,6 +15,8 @@ extension View {
 @MainActor enum AtlasMotion {
     static let press = Animation.spring(duration: 0.2, bounce: 0.3)
     static let page = Animation.easeOut(duration: 0.22)
+    /// The menu panel, slower and with a long soft end.
+    static let drift = Animation.timingCurve(0.22, 1, 0.36, 1, duration: 0.5)
     static let glide = Animation.spring(duration: 0.34, bounce: 0.18)
     static let arrive = Animation.spring(duration: 0.5, bounce: 0.26)
     static let pop = Animation.spring(duration: 0.55, bounce: 0.42)
@@ -43,11 +45,12 @@ extension View {
 /// through each other cannot be read.
 private struct AtlasPage: ViewModifier {
     let side: CGFloat
+    let animation: Animation
     @StateObject private var arrival = AtlasFlag()
     func body(content: Content) -> some View {
         let here = arrival.on || !AtlasMotion.allowed
         content.opacity(here ? 1 : 0).offset(x: here ? 0 : side)
-            .onAppear { withAnimation(AtlasMotion.animation(AtlasMotion.page)) { arrival.on = true } }
+            .onAppear { withAnimation(AtlasMotion.animation(animation)) { arrival.on = true } }
     }
 }
 
@@ -151,7 +154,9 @@ extension View {
     /// Without a delay the height on the page decides, so a page builds up from top to bottom.
     func atlasArrive(after delay: Double? = nil) -> some View { modifier(AtlasArrive(delay: delay)) }
     /// For a whole page. Give each page its own `id` or its own branch, and no animation around the change.
-    func atlasPage(from side: CGFloat = 0) -> some View { modifier(AtlasPage(side: side)) }
+    @MainActor func atlasPage(from side: CGFloat = 0, _ animation: Animation? = nil) -> some View {
+        modifier(AtlasPage(side: side, animation: animation ?? AtlasMotion.page))
+    }
     func atlasHop(_ active: Bool) -> some View { modifier(AtlasHop(active: active)) }
     func atlasHover(_ scale: CGFloat = 1.03) -> some View { modifier(AtlasHover(scale: scale)) }
     func atlasCelebrate(_ tint: Color = .mint) -> some View { modifier(AtlasCelebrate(tint: tint)) }
