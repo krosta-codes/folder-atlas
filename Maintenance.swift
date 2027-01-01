@@ -53,7 +53,6 @@ enum MailProblem: Error, Equatable {
     case mailRunning
     case unreadable
     case noMailData
-    case noIndex
     case symbolicLink(String)
     case unexpectedItem(String)
     case olderFormat(backup: Int, current: Int)
@@ -67,7 +66,6 @@ enum MailProblem: Error, Equatable {
         case .mailRunning: "Mail is open. Quit Mail, then try again. Nothing changed."
         case .unreadable: "Folder Atlas cannot read the Mail folder. Give it Full Disk Access in System Settings."
         case .noMailData: "No Mail data found for this account."
-        case .noIndex: "No mail index found. If it was just moved, open Mail to build a new one."
         case .symbolicLink(let name): "\(name) is a symbolic link, so Folder Atlas leaves it alone. Nothing changed."
         case .unexpectedItem(let name): "\(name) is not what was expected there. Nothing changed."
         case .olderFormat(let backup, let current): "This backup is from Mail format V\(backup), Mail now uses V\(current). Nothing changed."
@@ -80,7 +78,7 @@ enum MailProblem: Error, Equatable {
     }
 }
 
-/// Moves Mail's Envelope Index aside and back. It works on file names only and never opens a file.
+/// Puts a kept copy of Mail's Envelope Index back. It works on file names only and never opens a file.
 struct MailIndex {
     static let names = ["Envelope Index", "Envelope Index-shm", "Envelope Index-wal"]
     /// Inside the Mail folder, so it stays on the same volume and under the same privacy protection,
@@ -104,37 +102,12 @@ struct MailIndex {
 
     var backupRoot: URL { mailFolder.appendingPathComponent(Self.backupFolderName, isDirectory: true) }
 
-    /// The Mail format number whose index is present.
-    func status() throws -> Int {
-        let current = try locate()
-        guard try indexFiles(in: current.data).contains(Self.names[0]) else { throw MailProblem.noIndex }
-        return current.version
-    }
-
     func backups() throws -> [MailBackup] {
         _ = try entries(mailFolder)
         guard try kind(backupRoot) != .missing else { return [] }
         try requireFolder(backupRoot)
         return try entries(backupRoot).compactMap { backup(named: $0) }.sorted {
             $0.date != $1.date ? $0.date > $1.date : $0.folder.lastPathComponent > $1.folder.lastPathComponent
-        }
-    }
-
-    func rebuild() throws {
-        guard !isMailRunning() else { throw MailProblem.mailRunning }
-        let current = try locate()
-        let files = try indexFiles(in: current.data)
-        guard files.contains(Self.names[0]) else { throw MailProblem.noIndex }
-        let folder = try makeBackupFolder(current.version)
-        // Mail may have been opened since the first check.
-        guard !isMailRunning() else {
-            rmdir(folder.path)
-            throw MailProblem.mailRunning
-        }
-        do { try transfer(files, from: current.data, to: folder) }
-        catch {
-            rmdir(folder.path)
-            throw error
         }
     }
 
@@ -175,6 +148,27 @@ struct MailIndex {
         rmdir(found.folder.path) // Only succeeds when nothing is left in it.
         return aside != nil
     }
+
+    #if HEALTH_TEST
+    /// Makes a backup for the tests. The app does not offer it: Mail failed to build a new index after a move like this.
+    func setAside() throws {
+        guard !isMailRunning() else { throw MailProblem.mailRunning }
+        let current = try locate()
+        let files = try indexFiles(in: current.data)
+        guard files.contains(Self.names[0]) else { throw MailProblem.notABackup }
+        let folder = try makeBackupFolder(current.version)
+        // Mail may have been opened since the first check.
+        guard !isMailRunning() else {
+            rmdir(folder.path)
+            throw MailProblem.mailRunning
+        }
+        do { try transfer(files, from: current.data, to: folder) }
+        catch {
+            rmdir(folder.path)
+            throw error
+        }
+    }
+    #endif
 
     // MARK: Files
 
@@ -295,7 +289,7 @@ struct MailIndex {
 enum MaintenanceCard: Hashable { case dns, spotlight, snapshots, mail }
 
 enum MaintenanceAction: Equatable {
-    case dns, spotlight, snapshots, mailRebuild
+    case dns, spotlight, snapshots
     case mailRestore(MailBackup)
 
     var card: MaintenanceCard {
@@ -303,7 +297,7 @@ enum MaintenanceAction: Equatable {
         case .dns: .dns
         case .spotlight: .spotlight
         case .snapshots: .snapshots
-        case .mailRebuild, .mailRestore: .mail
+        case .mailRestore: .mail
         }
     }
 }
@@ -319,11 +313,6 @@ enum SnapshotState: Equatable {
     case listed(SnapshotList)
 }
 
-enum MailState: Equatable {
-    case reading, ready
-    case problem(MailProblem)
-}
-
 @MainActor final class MaintenanceModel: ObservableObject {
     /// Shared, so a running action is still shown, and still blocks the others, after leaving the page.
     static let shared = MaintenanceModel()
@@ -335,7 +324,6 @@ enum MailState: Equatable {
     @Published var running: MaintenanceAction?
     @Published var results: [MaintenanceCard: MaintenanceResult] = [:]
     @Published var snapshots = SnapshotState.reading
-    @Published var mail = MailState.reading
     @Published var backups: [MailBackup] = []
 
     private let run: Runner
@@ -394,12 +382,6 @@ enum MailState: Equatable {
             return MaintenanceResult(kind: .success, text: "Rebuild started. Search stays incomplete until it finishes.")
         case .snapshots:
             return await thin()
-        case .mailRebuild:
-            defer { readMail() }
-            do {
-                try index.rebuild()
-                return MaintenanceResult(kind: .success, text: "Index moved to a backup. Open Mail and it builds a new one.")
-            } catch { return Self.mailFailure(error) }
         case .mailRestore(let backup):
             defer { readMail() }
             do {
@@ -441,17 +423,11 @@ enum MailState: Equatable {
         if mine == reading { snapshots = state }
     }
 
-    private func readMail() {
-        do {
-            _ = try index.status()
-            mail = .ready
-        } catch { mail = .problem(error as? MailProblem ?? .unreadable) }
-        do { backups = try index.backups() }
-        catch {
-            // An unreadable backup list is a problem to show, not an empty list.
-            backups = []
-            if mail == .ready { mail = .problem(error as? MailProblem ?? .unreadable) }
-        }
+    /// Without a readable backup there is nothing to offer, so the page shows no Mail card.
+    private func readMail() { backups = (try? index.backups()) ?? [] }
+
+    var showsMail: Bool {
+        !backups.isEmpty || results[.mail] != nil || pending?.card == .mail || running?.card == .mail
     }
 
     /// Nil when the command succeeded.
@@ -493,9 +469,12 @@ struct MaintenanceSection: View {
                  "Restore points that Time Machine keeps on this disk. Thinning removes them to free space.") {
                 snapshotContent
             }
-            card(.mail, "Mail index", "envelope",
-                 "Moves Mail's message index to a backup so that Mail builds a new one at its next start. This can take a long time.") {
-                mailContent
+            if model.showsMail {
+                card(.mail, "Mail index backups", "envelope",
+                     "Copies of Mail's message index that Folder Atlas kept. Restore puts one back. "
+                     + "To repair a mailbox, use Rebuild in Mail's Mailbox menu.") {
+                    mailContent
+                }
             }
         }
         .task { await model.refresh() }
@@ -528,28 +507,14 @@ struct MaintenanceSection: View {
     }
 
     @ViewBuilder private var mailContent: some View {
-        switch model.mail {
-        case .reading: Text("Checking…").foregroundStyle(.secondary)
-        case .ready: actionButton("Rebuild Mail index", .mailRebuild)
-        case .problem(let problem):
-            Text(problem.message).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            if problem == .unreadable {
-                Link("Open Full Disk Access",
-                     destination: URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles")!)
-            }
-        }
-        if !model.backups.isEmpty {
-            Divider()
-            Text("Index backups").fontWeight(.medium).accessibilityAddTraits(.isHeader)
-            ForEach(model.backups) { backup in
-                let date = backup.date.formatted(date: .abbreviated, time: .standard)
-                HStack {
-                    Text(date)
-                    Text(ByteCountFormatter.string(fromByteCount: backup.bytes, countStyle: .file)).foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Restore…") { model.ask(.mailRestore(backup)) }.disabled(model.running != nil)
-                        .accessibilityLabel("Restore mail index backup from \(date)")
-                }
+        ForEach(model.backups) { backup in
+            let date = backup.date.formatted(date: .abbreviated, time: .standard)
+            HStack {
+                Text(date)
+                Text(ByteCountFormatter.string(fromByteCount: backup.bytes, countStyle: .file)).foregroundStyle(.secondary)
+                Spacer()
+                Button("Restore…") { model.ask(.mailRestore(backup)) }.disabled(model.running != nil)
+                    .accessibilityLabel("Restore mail index backup from \(date)")
             }
         }
     }
@@ -579,10 +544,6 @@ struct MaintenanceSection: View {
                     "You can no longer go back to these times from this disk. Backups on a Time Machine drive stay. "
                     + "macOS asks for an administrator password.",
                     count == 1 ? "Remove 1 restore point" : "Remove \(count) restore points")
-        case .mailRebuild:
-            return ("Move the Mail index to a backup?",
-                    "Quit Mail first. Mail builds a new index at its next start, which can take a long time. "
-                    + "The old index is kept.", "Move index to backup")
         case .mailRestore(let backup):
             return ("Restore the backup from \(backup.date.formatted(date: .abbreviated, time: .standard))?",
                     "Quit Mail first. The index in use now is kept as a new backup.", "Restore backup")
@@ -613,7 +574,7 @@ struct MaintenanceSection: View {
             if let action = model.running, action.card == id {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small).accessibilityHidden(true)
-                    Text(action == .dns || action == .spotlight || action == .snapshots
+                    Text(id != .mail
                          ? "Working. If macOS asks for a password, this waits for you."
                          : "Moving files…")
                         .fixedSize(horizontal: false, vertical: true)

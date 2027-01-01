@@ -21,7 +21,7 @@ I wanted to click through my disk without waiting. My own first version started 
 - Suggests old caches, logs and installers. You review each one, and confirmed files go to the Trash.
 - Finds exact duplicates and similar photos. You pick what goes to the Trash, and at least one file of every group always stays.
 - Shows which apps have sensitive permissions and resets a single one after you confirm.
-- Flushes DNS, rebuilds the Spotlight or Mail index and thins local snapshots, each only when you ask.
+- Flushes DNS, rebuilds the Spotlight index and thins local snapshots, each only when you ask.
 - Updates one Homebrew app at a time, and opens the right updater for every other app.
 - Switches login and background programs off and on again. Their files stay where they are.
 - Removes cookies and history for the sites you pick in Chrome, Dia, Edge, Brave, Arc, Vivaldi, Chromium and Firefox, with a backup for 7 days.

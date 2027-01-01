@@ -242,8 +242,7 @@ final class Switch {
         try fm.createDirectory(at: mail.appendingPathComponent("V11"), withIntermediateDirectories: true)
         let index = index(mail, state)
         let data = mail.appendingPathComponent("V10/MailData")
-        expect(try index.status() == 10, "V10 is newer than V9")
-        try index.rebuild()
+        try index.setAside()
         expect(state.checks == 2, "Mail checked twice")
         expect(contents(data).isEmpty, "moved away")
         expect(contents(mail.appendingPathComponent("V9/MailData")) == original("V9"), "older format untouched")
@@ -253,14 +252,14 @@ final class Switch {
         expect(backups[0].bytes == Int64(original("V10").values.reduce(0) { $0 + $1.utf8.count }), "size")
         var info = stat()
         expect(lstat(backups[0].folder.path, &info) == 0 && info.st_mode & 0o777 == 0o700, "private folder")
-        expect(problem { try index.rebuild() } == .noIndex, "nothing left to move")
+        expect(problem { try index.setAside() } == .notABackup, "nothing left to move")
 
         // Restore with no current index.
         expect(try index.restore(backups[0]) == false, "nothing to keep aside")
         expect(contents(data) == original("V10") && folders(index).isEmpty, "restored")
 
         // Restore with a current index, at the same second: its own folder, nothing overwritten.
-        try index.rebuild()
+        try index.setAside()
         for name in names { try Data("new \(name)".utf8).write(to: data.appendingPathComponent(name)) }
         backups = try index.backups()
         expect(try index.restore(backups[0]), "current index kept")
@@ -271,14 +270,14 @@ final class Switch {
 
         // Name collision: an existing folder is never reused.
         let taken = backups[0].folder.lastPathComponent
-        try index.rebuild()
+        try index.setAside()
         expect(folders(index).count == 2 && folders(index).contains(taken), "second folder: \(folders(index))")
         expect(Set(try index.backups().map { contents($0.folder)["Envelope Index"]! }) == ["new Envelope Index", "V10 Envelope Index"],
                "both kept")
 
         // Only the main file is needed.
         let single = try mailFolder(["V10"], files: ["Envelope Index"])
-        try Self.index(single, Switch()).rebuild()
+        try Self.index(single, Switch()).setAside()
         expect(contents(single.appendingPathComponent("V10/MailData")).isEmpty, "single file moved")
     }
 
@@ -289,13 +288,13 @@ final class Switch {
             state.answers = answers
             let mail = try mailFolder()
             let index = index(mail, state)
-            expect(problem { try index.rebuild() } == .mailRunning, "refused while Mail runs: \(answers)")
+            expect(problem { try index.setAside() } == .mailRunning, "refused while Mail runs: \(answers)")
             expect(contents(mail.appendingPathComponent("V10/MailData")) == original("V10") && folders(index).isEmpty, "nothing moved")
         }
         let state = Switch()
         let mail = try mailFolder()
         let data = mail.appendingPathComponent("V10/MailData")
-        try index(mail, state).rebuild()
+        try index(mail, state).setAside()
         for name in names { try Data("new \(name)".utf8).write(to: data.appendingPathComponent(name)) }
         let backup = try index(mail, state).backups()[0]
         let current = contents(data)
@@ -316,7 +315,7 @@ final class Switch {
                 if count == failing { throw POSIXError(.EIO) }
                 try real(from, to)
             }
-            expect(problem { try index.rebuild() } == .moveFailed(putBack: true), "move \(failing)")
+            expect(problem { try index.setAside() } == .moveFailed(putBack: true), "move \(failing)")
             expect(contents(folder.appendingPathComponent("V10/MailData")) == original("V10") && folders(index).isEmpty, "rolled back \(failing)")
         }
         // Restore moves three files aside and then three back. Fail each of the six.
@@ -343,7 +342,7 @@ final class Switch {
             if count > 1 { throw POSIXError(.EIO) }
             try real(from, to)
         }
-        expect(problem { try broken.rebuild() } == .moveFailed(putBack: false), "not put back")
+        expect(problem { try broken.setAside() } == .moveFailed(putBack: false), "not put back")
         let left = contents(stuck.appendingPathComponent("V10/MailData"))
         let saved = contents(broken.backupRoot.appendingPathComponent(folders(broken)[0]))
         expect(left.merging(saved) { a, _ in a } == original("V10"), "every file still exists")
@@ -359,7 +358,7 @@ final class Switch {
             let real = base.appendingPathComponent(UUID().uuidString)
             try fm.moveItem(at: item, to: real)
             try fm.createSymbolicLink(at: item, withDestinationURL: real)
-            guard case .symbolicLink = problem({ try index(folder, Switch()).rebuild() }) else {
+            guard case .symbolicLink = problem({ try index(folder, Switch()).setAside() }) else {
                 expect(false, "link followed: '\(target)'"); return
             }
         }
@@ -367,7 +366,7 @@ final class Switch {
         let elsewhere = base.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: elsewhere, withIntermediateDirectories: true)
         try fm.createSymbolicLink(at: index(linked, Switch()).backupRoot, withDestinationURL: elsewhere)
-        expect(problem { try index(linked, Switch()).rebuild() } == .symbolicLink(MailIndex.backupFolderName), "linked backup folder")
+        expect(problem { try index(linked, Switch()).setAside() } == .symbolicLink(MailIndex.backupFolderName), "linked backup folder")
         expect(contents(linked.appendingPathComponent("V10/MailData")) == original("V10"), "untouched")
 
         // Unreadable, absent, empty.
@@ -376,12 +375,11 @@ final class Switch {
             let path = locked.isEmpty ? folder.path : folder.appendingPathComponent(locked).path
             expect(chmod(path, 0) == 0, "chmod")
             defer { chmod(path, 0o700) }
-            expect(problem { _ = try index(folder, Switch()).status() } == .unreadable, "unreadable: '\(locked)'")
-            expect(problem { try index(folder, Switch()).rebuild() } == .unreadable, "no rebuild when unreadable")
+            expect(problem { try index(folder, Switch()).setAside() } == .unreadable, "unreadable: '\(locked)'")
         }
-        expect(problem { _ = try index(base.appendingPathComponent("absent"), Switch()).status() } == .noMailData, "no Mail folder")
-        expect(problem { _ = try index(try mailFolder([]), Switch()).status() } == .noMailData, "no version folder")
-        expect(problem { _ = try index(try mailFolder(["V10"], files: []), Switch()).status() } == .noIndex, "no index")
+        expect(problem { try index(base.appendingPathComponent("absent"), Switch()).setAside() } == .noMailData, "no Mail folder")
+        expect(problem { try index(try mailFolder([]), Switch()).setAside() } == .noMailData, "no version folder")
+        expect(problem { try index(try mailFolder(["V10"], files: []), Switch()).setAside() } == .notABackup, "no index")
     }
 
     @MainActor static func mailModel() async throws {
@@ -391,17 +389,20 @@ final class Switch {
         fake.listings = [listing(0)]
         let model = fake.model(index(mail, state))
         await model.refresh()
-        expect(model.mail == .ready && model.backups.isEmpty, "ready")
+        expect(!model.showsMail, "no Mail card without a backup")
+        try index(mail, state).setAside()
+        await model.refresh()
+        expect(model.backups.count == 1 && model.showsMail, "a kept index is offered")
         state.answers = [true]
-        model.ask(.mailRebuild)
-        await model.confirm()
-        expect(model.results[.mail] == MaintenanceResult(kind: .failure, text: MailProblem.mailRunning.message), "running is a refusal")
-        model.ask(.mailRebuild)
-        await model.confirm()
-        expect(model.results[.mail]?.kind == .success && model.backups.count == 1 && model.mail == .problem(.noIndex), "rebuilt and reread")
         model.ask(.mailRestore(model.backups[0]))
         await model.confirm()
-        expect(model.results[.mail]?.kind == .success && model.mail == .ready && model.backups.isEmpty, "restored and reread")
+        expect(model.results[.mail] == MaintenanceResult(kind: .failure, text: MailProblem.mailRunning.message), "running is a refusal")
+        expect(model.backups.count == 1, "the backup is still offered")
+        model.ask(.mailRestore(model.backups[0]))
+        await model.confirm()
+        expect(model.results[.mail]?.kind == .success && model.backups.isEmpty, "restored and reread")
+        expect(contents(mail.appendingPathComponent("V10/MailData")) == original("V10"), "index back in place")
+        expect(model.showsMail, "the result stays visible")
         expect(fake.asked.isEmpty, "Mail needs no password")
     }
 
@@ -420,7 +421,7 @@ final class Switch {
         try fm.createDirectory(atPath: ".build", withIntermediateDirectories: true)
         let state = Switch()
         let mail = try mailFolder()
-        try index(mail, state).rebuild()
+        try index(mail, state).setAside()
         for name in names { try Data("new".utf8).write(to: mail.appendingPathComponent("V10/MailData/\(name)")) }
         let fake = Fake()
         fake.listings = [listing(7, other: 1)]
@@ -448,7 +449,7 @@ final class Switch {
         model.ask(.snapshots)
         await model.confirm()
         state.answers = [true]
-        model.ask(.mailRebuild)
+        model.ask(.mailRestore(model.backups[0]))
         await model.confirm()
         try render(model, "results")
 
@@ -462,6 +463,7 @@ final class Switch {
         let unavailable = fake.model(index(locked, Switch()))
         fake.listings = [Fake.exit(1)]
         await unavailable.refresh()
+        expect(!unavailable.showsMail, "no Mail card without access")
         try render(unavailable, "unavailable")
     }
 }
