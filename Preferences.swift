@@ -89,8 +89,8 @@ struct AtlasSettings: View {
                 case .general:
                     Section("Storage") {
                         Picker("Show sizes as", selection: $model.allocated) {
-                            Text("Logical").tag(false)
-                            Text("Allocated").tag(true)
+                            Text("File sizes").tag(false)
+                            Text("Space on disk").tag(true)
                         }
                         Toggle("Show resource monitor in menu bar", isOn: $monitor)
                         Toggle("Open at login", isOn: Binding(get: { login.enabled }, set: { login.set($0) }))

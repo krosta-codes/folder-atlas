@@ -192,6 +192,19 @@ private struct ResourceTiles: View {
     }
 }
 
+/// Runs live readings only while the app is in front, so a page left open in the background costs nothing.
+struct WhileInFront: ViewModifier {
+    @MainActor final class State: ObservableObject { @Published var front = NSApplication.shared.isActive }
+    @StateObject private var state = State()
+    let work: @MainActor () async -> Void
+    func body(content: Content) -> some View {
+        content
+            .task(id: state.front) { if state.front { await work() } }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in state.front = true }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in state.front = false }
+    }
+}
+
 struct PerformancePane: View {
     @StateObject private var model = HealthModel()
     var body: some View {
@@ -214,7 +227,7 @@ struct PerformancePane: View {
                 StartupSection(model: .shared)
             }.padding(24)
         }
-        .task { await model.observe() }
+        .modifier(WhileInFront { await model.observe() })
         .alert("Reload Quick Look generators?", isPresented: $model.confirm) {
             Button("Cancel", role: .cancel) {}
             Button("Reload") { model.refreshPreviews() }

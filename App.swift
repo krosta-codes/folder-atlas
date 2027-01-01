@@ -401,7 +401,7 @@ struct Explorer: View {
                 VStack(alignment: .trailing) {
                     if model.stale { Text("Rescan for updated sizes").font(.callout) }
                     else { Text(size(total)).font(.title.monospacedDigit().bold()).atlasRoll(total) }
-                    if !model.stale { Text("\(report.files) \(report.files == 1 ? "file" : "files") · \(disk ? "Allocated" : "Logical")").foregroundStyle(.secondary) }
+                    if !model.stale { Text("\(report.files) \(report.files == 1 ? "file" : "files") · \(disk ? "Space on disk" : "File sizes")").foregroundStyle(.secondary) }
                 }
             }
             if model.pane == .overview && total > 0 && !model.stale {
@@ -429,9 +429,10 @@ struct Explorer: View {
                 }
                 if model.pane == .overview {
                     Picker("Size", selection: $model.allocated) {
-                        Text("Logical").tag(false)
-                        Text("Allocated").tag(true)
-                    }.labelsHidden().pickerStyle(.menu).frame(width: 110)
+                        Text("File sizes").tag(false)
+                        Text("Space on disk").tag(true)
+                    }.labelsHidden().pickerStyle(.menu).fixedSize()
+                        .help("File sizes can add up to more than your Mac reports as used, because compressed files and copies take less space on disk.")
                 }
                 if model.pane == .overview || model.largest {
                     TextField("Filter names", text: $model.query).textFieldStyle(.roundedBorder).frame(width: 160)
@@ -488,7 +489,7 @@ struct Explorer: View {
                 Text("\(report.unreadable) entries could not be read. Some folders may need additional access.")
                     .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
             }
-            if disk { Text("Allocated sizes can include shared blocks. Unknown sizes: \(report.unknownAllocated).") }
+            if disk { Text("Space on disk can include shared blocks. Unknown sizes: \(report.unknownAllocated).") }
         }.font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(12)
         }.atlasPanel()
         }

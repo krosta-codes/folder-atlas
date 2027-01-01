@@ -57,8 +57,8 @@ enum Guide {
             tip = "Open Duplicates to compare matching files. Check each location and keep at least one verified copy."
         } else if q.contains("unreadable") || q.contains("permission") {
             tip = "Unreadable entries are missing from the totals. Select a smaller folder you can access and rescan."
-        } else if q.contains("allocated") || q.contains("logical") || q.contains("recover") {
-            tip = "Logical size counts file lengths. Allocated size estimates disk blocks. Shared blocks mean neither predicts recovered space."
+        } else if q.contains("file size") || q.contains("on disk") || q.contains("allocated") || q.contains("logical") || q.contains("recover") {
+            tip = "File sizes count the length of each file. Space on disk estimates the disk blocks it uses. Shared blocks mean neither predicts recovered space."
         } else if q.contains("clean") || q.contains("cache") {
             tip = "Open Cleanup and review candidates one at a time. Age alone cannot tell you whether a file is still needed."
         } else if facts == "No storage scan yet." {

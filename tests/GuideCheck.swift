@@ -6,7 +6,9 @@ import Foundation
         let facts = "142 files · 301 MB · 2 unreadable entries."
         precondition(Guide.summary(facts) == facts)
         precondition(Guide.summary("private/name.txt") == "No storage totals available.")
-        precondition(Guide.offline("How much allocated?", facts).contains("disk blocks"))
+        for word in ["How much allocated?", "What are file sizes?", "Why is space on disk lower?"] {
+            precondition(Guide.offline(word, facts).contains("disk blocks"), word)
+        }
         precondition(Guide.offline("duplicates", facts).contains("verified copy"))
         precondition(Guide.offline("help", "No storage scan yet.").contains("Smart Scan"))
         precondition(Guide.Provider.none.endpoint(nil) == nil)

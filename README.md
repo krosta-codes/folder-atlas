@@ -71,7 +71,7 @@ Open them from the sidebar or with Command-comma.
 
 | Setting | Default | What it does |
 |---|---|---|
-| Show sizes as | Logical | Logical file size or allocated disk blocks |
+| Show sizes as | File sizes | File sizes, or the space they take on disk |
 | Show resource monitor in menu bar | on | Keeps the app running in the menu bar |
 | Open at login | off | Starts with only the menu bar icon |
 | Automation | off | Scheduled scans, low storage warnings and a reminder to clean the screen |

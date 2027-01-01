@@ -409,6 +409,8 @@ func sample() -> MailScan {
         outcome.counts[.unknown] = 1
         expect(outcome.title == "Check in Mail", outcome.title)
         expect(EmailMoveOutcome(counts: [.notMoved: 3]).title == "Nothing moved", "nothing")
+        func waits(_ verdict: EmailMoveVerdict) -> Bool { EmailMoveOutcome(counts: [verdict: 1]).lines.contains { $0.hasPrefix("Keep Mail open until") } }
+        expect([.moved, .accepted, .partly, .unknown].allSatisfy(waits) && !waits(.notMoved), "says when Mail still has to sync")
     }
 
     @MainActor static func selecting() async {

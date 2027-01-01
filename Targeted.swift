@@ -259,7 +259,7 @@ struct TargetedPane: View {
                     }.buttonStyle(.borderless).padding(.vertical, 6)
                 }.listStyle(.plain)
             }
-            Text(review.status.isEmpty ? "Up to 100 largest eligible files · Logical sizes · Each move requires confirmation" : review.status)
+            Text(review.status.isEmpty ? "Up to 100 largest eligible files · File sizes · Each move requires confirmation" : review.status)
                 .font(.callout).foregroundStyle(.secondary)
         }.padding(20).frame(width: 650, height: 450)
             .onAppear { review.load(kind, root: root) }

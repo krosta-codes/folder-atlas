@@ -140,9 +140,12 @@ struct EmailMoveOutcome: Equatable, Sendable {
         if count(.partly) > 0 { lines.append("\(mails(.partly)) moved only in part. At least one copy stayed.") }
         if count(.unknown) > 0 { lines.append("\(mails(.unknown)) with an unknown result.") }
         if count(.notMoved) > 0 { lines.append("\(mails(.notMoved)) not moved.") }
+        if needsMail { lines.append("Keep Mail open until it has passed this on to your mail server. This can take a while for many mails.") }
         return lines + reasons + (problem.map { [$0] } ?? [])
     }
 
+    /// Mail hands moves to the server on its own, after the app is done.
+    var needsMail: Bool { count(.moved) + count(.accepted) + count(.partly) + count(.unknown) > 0 }
     var needsReading: Bool { count(.accepted) + count(.partly) + count(.unknown) > 0 }
 }
 
