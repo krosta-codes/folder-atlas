@@ -21,7 +21,7 @@ struct UnsubscribeRequest: Equatable, Sendable {
 
 enum MailUnsubscribeRefusal: Equatable, Sendable {
     case junkOnly, noPostHeader, notHTTPS, notWebLink, userInfo, noHost, badHost, ipAddress, localName
-    case singleLabel, port, privateAddress, unresolved, badAddress
+    case singleLabel, port, privateAddress, blocked, unresolved, badAddress
 
     var text: String {
         switch self {
@@ -37,6 +37,7 @@ enum MailUnsubscribeRefusal: Equatable, Sendable {
         case .singleLabel: return "The server name in the unsubscribe link is not a public name."
         case .port: return "The unsubscribe link uses an unusual port."
         case .privateAddress: return "The server name leads to a private network address."
+        case .blocked: return "Your network blocks this server, for example a DNS filter or ad blocker."
         case .unresolved: return "The server name could not be looked up."
         case .badAddress: return "The unsubscribe mail address is not a plain address."
         }
@@ -315,6 +316,8 @@ struct MailUnsubscriber: Sendable {
         }
         let addresses = await resolve(MailUnsubscribeRules.host(url))
         guard !addresses.isEmpty else { return .refused(.unresolved) }
+        // DNS filters answer with 0.0.0.0 or ::, which is no address at all.
+        guard !addresses.allSatisfy({ $0.allSatisfy { $0 == 0 } }) else { return .refused(.blocked) }
         guard addresses.allSatisfy(MailUnsubscribeRules.isPublic) else { return .refused(.privateAddress) }
         return await post(Self.request(url))
     }

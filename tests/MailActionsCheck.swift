@@ -335,6 +335,8 @@ enum Checks {
 
         server.reset(Reply())
         for (addresses, wanted) in [([[10, 0, 0, 1]], MailUnsubscribeRefusal.privateAddress),
+                                    ([[0, 0, 0, 0], [UInt8](repeating: 0, count: 16)], .blocked), ([[0, 0, 0, 0]], .blocked),
+                                    ([[0, 0, 0, 0], [93, 184, 216, 34]], .privateAddress), ([[0, 0, 0, 1]], .privateAddress),
                                     ([[93, 184, 216, 34], [127, 0, 0, 1]], .privateAddress), ([], .unresolved)] as [([[UInt8]], MailUnsubscribeRefusal)] {
             let other = MailUnsubscriber(resolve: { _ in addresses }, protocolClasses: [FakeServer.self])
             let result = await other.send(item)
